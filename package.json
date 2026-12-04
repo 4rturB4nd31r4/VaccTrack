@@ -1,0 +1,31 @@
+{
+  "name": "amazon.ia",
+  "version": "1.0.0",
+  "description": "",
+  "main": "firstValidation.js",
+  "scripts": {
+    "test": "echo \"Error: no test specified\" && exit 1",
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/4rturB4nd31r4/Amazon.ia.git"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "commonjs",
+  "bugs": {
+    "url": "https://github.com/4rturB4nd31r4/Amazon.ia/issues"
+  },
+  "homepage": "https://github.com/4rturB4nd31r4/Amazon.ia#readme",
+  "dependencies": {
+    "next": "^16.5.0",
+    "openai": "^7.69.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "xlsx": "^0.18.5"
+  }
+}
