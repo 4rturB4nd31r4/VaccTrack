@@ -35,12 +35,10 @@ const TRISTATE_QUESTIONS = [
   "is_post_exposure",
   "lives_or_visits_fsme_risk_area",
   "close_contact_infant_under_6m",
-] as const satisfies readonly Exclude<
-  TriageBoolField,
-  "has_medical_prescription" | "has_confirmed_covid19_infection_last_six_months"
->[];
+  "has_confirmed_covid19_infection_last_six_months",
+] as const satisfies readonly Exclude<TriageBoolField, "has_medical_prescription">[];
 
-const QUESTIONS: Exclude<TriageBoolField, "has_confirmed_covid19_infection_last_six_months">[] = [
+const QUESTIONS: TriageBoolField[] = [
   ...TRISTATE_QUESTIONS,
   "has_medical_prescription",
 ];
@@ -245,9 +243,8 @@ export function TriagePanel() {
   const inferred = payload.patient_extracted.inferred_canton_from_zip;
   const inferredHistory = inferHistoryStatus(payload);
   const allNotAsked =
-    TRISTATE_QUESTIONS.every((q) => tri[q] === null) &&
-    tri.risk_conditions.length === 0 &&
-    (tri.has_confirmed_covid19_infection_last_six_months ?? null) === null;
+    TRISTATE_QUESTIONS.every((q) => (tri[q] ?? null) === null) &&
+    tri.risk_conditions.length === 0;
   const allNo =
     TRISTATE_QUESTIONS.every((q) => tri[q] === false) &&
     tri.has_medical_prescription === false &&
@@ -255,7 +252,6 @@ export function TriagePanel() {
   const setAllNotAsked = () =>
     setTri({
       ...ALL_NOT_ASKED_PATCH,
-      has_confirmed_covid19_infection_last_six_months: undefined,
       risk_conditions: [],
     });
   const setAllNo = () =>
@@ -345,7 +341,7 @@ export function TriagePanel() {
                   onChange={(v) => setTri({ has_medical_prescription: v === true })}
                 />
               ) : (
-                <TriState label={t[`q_${q}`]} value={tri[q]} onChange={(v) => setTri({ [q]: v })} />
+                <TriState label={t[`q_${q}`]} value={tri[q] ?? null} onChange={(v) => setTri({ [q]: v })} />
               )}
             </div>
           ))}

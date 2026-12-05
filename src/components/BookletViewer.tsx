@@ -108,7 +108,7 @@ export function BookletStart() {
     setLoadingSample(true);
     setExtractionError(null);
     try {
-      // Temporary UI/UX test flow: load local mock data without calling any backend API.
+      // Preloaded sample flow: load prepared booklet extraction data and evaluate via /api/v1/evaluate.
       const { demoSession } = await import("@/mocks/sampleResponses");
       load(demoSession(id), { mock: true });
     } finally {

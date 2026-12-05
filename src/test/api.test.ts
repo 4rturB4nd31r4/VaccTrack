@@ -6,6 +6,7 @@ import { POST as extract } from "../../app/api/v1/extract/route";
 import type { VaccineSessionPayload } from "@/types/contract";
 import type { AnalysisResponse } from "@/types/analysis";
 import { isBundledBookletImage } from "../../vision_ocr/bundledImages";
+import { normalizeVaccine } from "../../vision_ocr/normalizer";
 import { responsesFixture, copyFromRequest } from "./evaluation-fixture";
 
 const origin = "http://localhost:3000";
@@ -321,5 +322,91 @@ describe("native booklet API", () => {
       expect(isBundledBookletImage(await readFile(new URL(page, originals))), page).toBe(true);
       expect(isBundledBookletImage(await readFile(new URL(page, examples))), page).toBe(true);
     }
+  });
+
+  it("normalizes additional Swiss brand labels and handles 2-digit birth year, multi-page headers, and month_year future checks", async () => {
+    expect(normalizeVaccine("Prevenar 20").mapped_antigens).toEqual(["PNEUMOCOCCAL"]);
+    expect(normalizeVaccine("Vaxneuvance").mapped_antigens).toEqual(["PNEUMOCOCCAL"]);
+    expect(normalizeVaccine("Capvaxive").mapped_antigens).toEqual(["PNEUMOCOCCAL"]);
+    expect(normalizeVaccine("Mencevax ACWY (Reise)").mapped_antigens).toEqual([
+      "MENINGOCOCCAL_A", "MENINGOCOCCAL_C", "MENINGOCOCCAL_W", "MENINGOCOCCAL_Y",
+    ]);
+    expect(normalizeVaccine("Trumenba").mapped_antigens).toEqual(["MENINGOCOCCAL_B"]);
+    expect(normalizeVaccine("Repevax").mapped_antigens).toEqual(["DIPHTHERIA", "TETANUS", "PERTUSSIS", "POLIO"]);
+    expect(normalizeVaccine("DTPa-IPV").mapped_antigens).toEqual(["DIPHTHERIA", "TETANUS", "PERTUSSIS", "POLIO"]);
+    expect(normalizeVaccine("FSME Immun").mapped_antigens).toEqual(["TBE"]);
+    expect(normalizeVaccine("Influvac Tetra").mapped_antigens).toEqual(["INFLUENZA"]);
+    expect(normalizeVaccine("Fluarix Tetra").mapped_antigens).toEqual(["INFLUENZA"]);
+    expect(normalizeVaccine("Havrix").mapped_antigens).toEqual(["HEPATITIS_A"]);
+
+    vi.stubEnv("VISION_OCR_API_URL", localVision);
+    vi.stubEnv("VISION_OCR_MODEL", "test-model");
+    vi.stubEnv("VISION_OCR_API_KEY", "");
+    let call = 0;
+    vi.stubGlobal("fetch", vi.fn(async () => {
+      call += 1;
+      const page1 = {
+        image_needs_review: false,
+        patient: {
+          birth_date_raw: "30.09.07",
+          birth_date_confidence: 0.96,
+          postal_code: null,
+          allergies: ["Keine"],
+          remarks: null,
+          needs_review: false,
+          birth_date_region: region,
+          postal_code_region: null,
+          allergies_region: region,
+        },
+        doses: [{
+          page_section: "A",
+          date_raw: "01.2027",
+          vaccine_raw: "Boostrix",
+          lot_number: null,
+          has_official_stamp: true,
+          notes: null,
+          confidence: 0.95,
+          needs_review: false,
+          uncertain_fields: [],
+          region,
+        }],
+      };
+      const page2 = {
+        image_needs_review: false,
+        patient: {
+          birth_date_raw: null,
+          birth_date_confidence: null,
+          postal_code: "1007",
+          allergies: [],
+          remarks: "Secondary note",
+          needs_review: false,
+          postal_code_region: region,
+          remarks_region: region,
+        },
+        doses: [],
+      };
+      return Response.json({
+        choices: [{ finish_reason: "stop", message: { content: JSON.stringify(call === 1 ? page1 : page2) } }],
+      });
+    }));
+
+    const response = await extract(await upload(true, true));
+    expect(response.status).toBe(200);
+    const session = await response.json() as VaccineSessionPayload;
+    expect(session.patient_extracted.birth_date).toMatchObject({
+      value: "2007-09-30",
+      confidence: 0.75,
+      needs_review: true,
+    });
+    expect(session.patient_extracted.inferred_canton_from_zip).toBe("VD");
+    expect(session.patient_extracted.allergies.value).toBe("Keine");
+    expect(session.patient_extracted.allergies.confidence).toBeGreaterThan(0);
+    expect(session.patient_extracted.remarks.value).toBe("Secondary note");
+    expect(session.patient_extracted.remarks.confidence).toBeGreaterThan(0);
+    expect(session.vaccinations_extracted[0]).toMatchObject({
+      date_raw: "01.2027",
+      date_precision: "illegible",
+      read_status: "unverifiable",
+    });
   });
 });

@@ -124,7 +124,6 @@ function b1Rows(): VaccinationEntry[] {
       vaccine_raw: "DiTePer + Polio",
       mapped_antigens: ["d", "T", "pa", "IPV"],
       confidence: 0.82,
-      notes: "Two-digit year",
       source_region: rightRow(0, 0.21),
     }),
     row({
@@ -221,7 +220,7 @@ function b1Rows(): VaccinationEntry[] {
       mapped_antigens: ["FSME"],
       lot_number: "VR2Q41",
       confidence: 0.74,
-      notes: "Same lot as next dose — check date",
+      review_note: "Same lot as next dose — check date",
       source_region: rightRow(1, 0.195),
     }),
     row({
@@ -244,7 +243,7 @@ function b1Rows(): VaccinationEntry[] {
       mapped_antigens: ["FSME"],
       confidence: 0.41,
       read_status: "unverifiable",
-      notes: "Handwritten date not reliably readable",
+      review_note: "Handwritten date not reliably readable",
       source_region: rightRow(1, 0.36),
     }),
     row({
@@ -713,7 +712,7 @@ function b4Rows(): VaccinationEntry[] {
       mapped_antigens: [],
       confidence: 0.34,
       read_status: "unverifiable",
-      notes: "Smudged / partially illegible entry",
+      review_note: "Smudged / partially illegible entry",
       source_region: rightRow(1, 0.565),
     }),
     row({

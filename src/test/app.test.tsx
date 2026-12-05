@@ -72,9 +72,10 @@ describe("VaccineNavigatorApp UI flow", () => {
     expect(screen.queryByText(/openai/i)).not.toBeInTheDocument();
   });
 
-  it("loads a sample booklet locally with mock data without calling any backend API", async () => {
-    const fetcher = vi.fn(() => {
-      throw new Error("Backend should not be called in sample mock mode");
+  it("loads a sample booklet and evaluates it through the real deterministic backend API without OCR", async () => {
+    const fetcher = vi.fn((input: string, init?: RequestInit) => {
+      if (input === "/api/v1/evaluate") return evaluateRequest(init);
+      throw new Error(`Unexpected request to ${input}`);
     });
     vi.stubGlobal("fetch", fetcher);
 
@@ -89,7 +90,7 @@ describe("VaccineNavigatorApp UI flow", () => {
     const b2Item = await screen.findByRole("menuitem", { name: "B2 · NE" });
     fireEvent.click(b2Item);
 
-    // Loaded B2 mock rows locally on the patient & vaccinations screen (triage hidden until Next)
+    // Loaded B2 sample rows on the patient & vaccinations screen (triage hidden until Next)
     expect(await screen.findByDisplayValue("Td-pur")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: copy.evaluate })).not.toBeInTheDocument();
     expect(screen.getByText(copy.blockers)).toBeInTheDocument();
@@ -100,7 +101,7 @@ describe("VaccineNavigatorApp UI flow", () => {
     }
     expect(nextBtn).toBeEnabled();
 
-    // Advance to Triage, verify back navigation works, then return and evaluate locally (zero fetch calls)
+    // Advance to Triage, verify back navigation works, then return and evaluate via /api/v1/evaluate
     fireEvent.click(nextBtn);
     const backToExtraction = await screen.findByRole("button", { name: copy.backToExtraction });
     fireEvent.click(backToExtraction);
@@ -110,11 +111,12 @@ describe("VaccineNavigatorApp UI flow", () => {
     fireEvent.click(await screen.findByRole("button", { name: copy.evaluate }));
     expect(await screen.findByText("67")).toBeInTheDocument();
     expect(screen.getByText(copy.mockNote)).toBeInTheDocument();
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    expect(fetcher.mock.calls[0]?.[0]).toBe("/api/v1/evaluate");
 
-    // Switch to Patient Mode locally and verify dynamic report language switching & printing
+    // Switch to Patient Mode and verify report heading
     fireEvent.click(screen.getByRole("button", { name: copy.showPatient }));
     expect(await screen.findByRole("heading", { level: 1 })).toHaveTextContent(copy.appName);
-    expect(fetcher).not.toHaveBeenCalled();
   });
 
   it("loads B3 allergies field, evaluates B3, updates follow-up without stale state, and opens Patient Mode", async () => {
@@ -461,8 +463,15 @@ describe("VaccineNavigatorApp UI flow", () => {
     expect(allNoBtn).toBeEnabled();
 
     const pregnantGroup = screen.getByRole("radiogroup", { name: copy.q_is_pregnant });
+    const covidGroup = screen.getByRole("radiogroup", {
+      name: copy.q_has_confirmed_covid19_infection_last_six_months,
+    });
     const prescriptionGroup = screen.getByRole("radiogroup", { name: copy.q_has_medical_prescription });
     expect(within(pregnantGroup).getByRole("radio", { name: copy.notAsked })).toHaveAttribute(
+      "aria-checked",
+      "true",
+    );
+    expect(within(covidGroup).getByRole("radio", { name: copy.notAsked })).toHaveAttribute(
       "aria-checked",
       "true",
     );
@@ -497,6 +506,10 @@ describe("VaccineNavigatorApp UI flow", () => {
       "aria-checked",
       "true",
     );
+    expect(within(covidGroup).getByRole("radio", { name: copy.no })).toHaveAttribute(
+      "aria-checked",
+      "true",
+    );
     expect(within(prescriptionGroup).getByRole("radio", { name: copy.no })).toHaveAttribute(
       "aria-checked",
       "true",
@@ -511,6 +524,10 @@ describe("VaccineNavigatorApp UI flow", () => {
       "true",
     );
     expect(within(chronicGroup).getByRole("radio", { name: copy.notAsked })).toHaveAttribute(
+      "aria-checked",
+      "true",
+    );
+    expect(within(covidGroup).getByRole("radio", { name: copy.notAsked })).toHaveAttribute(
       "aria-checked",
       "true",
     );
@@ -806,5 +823,46 @@ describe("VaccineNavigatorApp UI flow", () => {
     // Escape clears the selection highlight
     fireEvent.keyDown(document, { key: "Escape" });
     expect(cantonBox.className).not.toContain("border-info");
+  });
+
+  it("allows editing antigens manually for an unrecognized vaccine row and evaluates B5 consistently via sample flow", async () => {
+    const qc = new QueryClient();
+    const copy = DICTS.de;
+    render(
+      <QueryClientProvider client={qc}>
+        <SessionProvider>
+          <TooltipProvider>
+            <DemoHarness id="B5" />
+          </TooltipProvider>
+        </SessionProvider>
+      </QueryClientProvider>,
+    );
+
+    await screen.findByDisplayValue("Bexsero");
+    fireEvent.click(screen.getByRole("button", { name: copy.addRow }));
+    const vaccineInputs = screen.getAllByLabelText(copy.vaccine);
+    const customInput = vaccineInputs.at(-1)!;
+    const customRow = customInput.closest("tr")!;
+    fireEvent.change(customInput, { target: { value: "Custom Tick Shot" } });
+
+    // Edit antigens manually via the antigen popover without ignoring the row
+    fireEvent.click(within(customRow).getByRole("button", { name: copy.editAntigens }));
+    const fsmeOption = await screen.findByRole("button", { name: "FSME" });
+    fireEvent.click(fsmeOption);
+    expect(within(customRow).getByText("FSME")).toBeInTheDocument();
+
+    // Remove the manual row so B5 evaluates its original entries cleanly
+    fireEvent.click(within(customRow).getByRole("button", { name: copy.delete }));
+
+    fireEvent.click(screen.getByRole("button", { name: copy.next }));
+    fireEvent.click(await screen.findByRole("button", { name: copy.allNo }));
+    fireEvent.click(screen.getByRole("button", { name: copy.evaluate }));
+
+    const dtpCard = (await screen.findByRole("article", { name: VACCINE_NAMES.dt_dtpa.de })) as HTMLElement;
+    expect(within(dtpCard).getByText("2029-06-04")).toBeInTheDocument();
+    expect(within(dtpCard).getByText(/Nur Folgeimpfungen in der Apotheke/)).toBeInTheDocument();
+
+    const meningoCard = screen.getByRole("article", { name: VACCINE_NAMES.meningococcal.de }) as HTMLElement;
+    expect(within(meningoCard).getByText(/Aktion erforderlich/)).toBeInTheDocument();
   });
 });

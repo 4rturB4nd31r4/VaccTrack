@@ -108,7 +108,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       setEvaluationPending(true);
       setCurrentView(view === "patient" ? "patient" : "verdict");
       try {
-        const result = await evaluate(session, controller.signal, isMockSession);
+        const result = await evaluate(session, controller.signal);
         if (controller.signal.aborted) return;
         setEvaluation(result);
         clearSelection();
@@ -122,7 +122,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         }
       }
     },
-    [clearSelection, isMockSession, payload, view],
+    [clearSelection, payload, view],
   );
 
   const setAppLang = useCallback((language: Lang) => {

@@ -14,11 +14,13 @@ import {
   Plus,
   RotateCcw,
   Stamp,
+  Tag,
   Trash2,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { useSession } from "@/state/useSessionStore";
 import type { ExtractedField, VaccinationEntry } from "@/types/contract";
@@ -43,7 +45,7 @@ import {
   rowBlocks,
 } from "@/lib/review";
 import { createManualRow } from "@/lib/session";
-import { inferAntigensFromLabel } from "@/lib/vaccineMap";
+import { inferAntigensFromLabel, SELECTABLE_ANTIGENS } from "@/lib/vaccineMap";
 import { cn } from "@/lib/utils";
 
 const pct = (c: number) => `${Math.round(c * 100)}%`;
@@ -267,6 +269,7 @@ function Row({ v, dup }: { v: VaccinationEntry; dup: VaccinationEntry | undefine
   const birthIso = payload.patient_extracted.birth_date.value;
   const referenceDate = payload.session_context.reference_date;
   const [dateDraft, setDateDraft] = useState(v.date_raw);
+  const [manualAntigens, setManualAntigens] = useState(false);
   useEffect(() => {
     setDateDraft(v.date_raw);
   }, [v.date_raw]);
@@ -412,24 +415,86 @@ function Row({ v, dup }: { v: VaccinationEntry; dup: VaccinationEntry | undefine
           onClick={(e) => e.stopPropagation()}
           onChange={(e) => {
             const nextLabel = e.target.value;
+            const inferred = inferAntigensFromLabel(nextLabel);
+            if (inferred !== null) setManualAntigens(false);
             update({
               vaccine_raw: nextLabel,
               verified_by_pharmacist: false,
               read_status: "needs_review",
               needs_review: true,
-              mapped_antigens: inferAntigensFromLabel(nextLabel) ?? [],
+              mapped_antigens: inferred ?? (manualAntigens && nextLabel.trim() ? v.mapped_antigens : []),
             });
           }}
           className="h-8 bg-card text-sm"
           aria-label={t.vaccine}
           disabled={v.ignored}
         />
-        <div className="mt-1 flex flex-wrap gap-1">
+        <div className="mt-1 flex flex-wrap items-center gap-1">
           {v.mapped_antigens.map((a) => (
             <span key={a} className="rounded bg-secondary px-1 font-mono text-[10px]">
               {a}
             </span>
           ))}
+          {!v.ignored && (
+            <Popover>
+              <PopoverTrigger asChild>
+                <button
+                  type="button"
+                  onClick={(e) => e.stopPropagation()}
+                  aria-label={t.editAntigens}
+                  title={t.editAntigens}
+                  className={cn(
+                    "inline-flex items-center gap-0.5 rounded border px-1 py-0.5 text-[10px] transition-colors",
+                    v.mapped_antigens.length === 0
+                      ? "border-warning bg-warning-soft font-medium text-foreground"
+                      : "border-transparent text-muted-foreground hover:border-border hover:bg-secondary hover:text-foreground",
+                  )}
+                >
+                  <Tag className="size-2.5" />
+                  {v.mapped_antigens.length === 0 && <span>{t.antigens}</span>}
+                </button>
+              </PopoverTrigger>
+              <PopoverContent
+                align="start"
+                className="w-64 p-2.5"
+                onClick={(e) => e.stopPropagation()}
+              >
+                <p className="mb-2 text-xs font-medium text-muted-foreground">{t.antigens}</p>
+                <div className="flex flex-wrap gap-1">
+                  {SELECTABLE_ANTIGENS.map((code) => {
+                    const selected = v.mapped_antigens.includes(code);
+                    return (
+                      <button
+                        key={code}
+                        type="button"
+                        aria-pressed={selected}
+                        onClick={() => {
+                          const next = selected
+                            ? v.mapped_antigens.filter((item) => item !== code)
+                            : [...v.mapped_antigens, code];
+                          setManualAntigens(next.length > 0);
+                          update({
+                            mapped_antigens: next,
+                            verified_by_pharmacist: false,
+                            read_status: "needs_review",
+                            needs_review: true,
+                          });
+                        }}
+                        className={cn(
+                          "rounded border px-1.5 py-0.5 font-mono text-[11px] transition-colors",
+                          selected
+                            ? "border-ink bg-ink text-ink-foreground"
+                            : "bg-card text-muted-foreground hover:border-foreground/30 hover:text-foreground",
+                        )}
+                      >
+                        {code}
+                      </button>
+                    );
+                  })}
+                </div>
+              </PopoverContent>
+            </Popover>
+          )}
           {v.source === "manual" && (
             <Badge variant="outline" className="h-4 px-1 text-[10px]">
               {t.manualSource}

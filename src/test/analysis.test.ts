@@ -3,7 +3,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { computeAnalysis } from "@/server/analysis";
 import { loadEvaluationEvidence } from "@/server/evidence-pack";
 import { analysisResponseSchema } from "@/lib/analysis-schema";
-import { reviewedSession } from "./evaluation-fixture";
+import { demoSession } from "@/mocks/sampleResponses";
+import { dose, reviewedSession } from "./evaluation-fixture";
 import type { Lang } from "@/types/contract";
 
 const vaccine = (session: ReturnType<typeof reviewedSession>, id: string) => computeAnalysis(session).vaccines.find((entry) => entry.id === id)!;
@@ -135,5 +136,74 @@ describe("public deterministic analysis contract", () => {
       entry.decision.code === "unknown_missing_data" && entry.decision.next_due_date === null,
     )).toBe(true);
     expect(result.vaccines[0]?.decision.headline).toContain("02_Cantonal_table.xlsx");
+  });
+
+  it("evaluates B5 (3+1 infant DTP series and Bexsero 1/2 note) consistently as follow_up_only with 10y interval", () => {
+    const session = demoSession("B5");
+    session.session_context.app_language = "en";
+    session.vaccinations_extracted = session.vaccinations_extracted.map((row) => ({
+      ...row,
+      verified_by_pharmacist: true,
+    }));
+    Object.assign(session.pharmacist_triage, {
+      is_pregnant: false,
+      is_immunocompromised: false,
+      has_autoimmune_disease: false,
+      has_chronic_condition: false,
+      has_severe_vaccine_allergy: false,
+      has_acute_severe_illness: false,
+      is_post_exposure: false,
+      lives_or_visits_fsme_risk_area: false,
+      close_contact_infant_under_6m: false,
+      has_confirmed_covid19_infection_last_six_months: false,
+    });
+    const result = computeAnalysis(session);
+    expect(result.vaccines.find((entry) => entry.id === "dtp")).toMatchObject({
+      status: "ok",
+      decision: { code: "scheduled_future", next_due_date: "2029-06-04" },
+      pharmacy_permission: { status: "follow_up_only" },
+    });
+    expect(result.vaccines.find((entry) => entry.id === "meningococcal")).toMatchObject({
+      status: "action_needed",
+      decision: { code: "due_now", next_due_label: "Immediate" },
+      pharmacy_permission: { status: "not_allowed" },
+    });
+  });
+
+  it("supports Trumenba, MENINGOCOCCAL_C, PCV20/PCV21 before 65, confirmed extra unmapped rows, and negative/confirmed patient notes", () => {
+    const session = reviewedSession();
+    session.patient_extracted.birth_date.value = "1960-01-01";
+    session.patient_extracted.allergies.value = "Keine bekannt";
+    session.patient_extracted.remarks = {
+      ...session.patient_extracted.remarks,
+      value: "Penicillin",
+      verified_by_pharmacist: true,
+    };
+    session.vaccinations_extracted.push(
+      dose("pcv20", "2023-05-10", ["PNEUMO"], "Prevenar 20"),
+      dose("extra", "2024-06-01", [], "Stamaril"),
+    );
+    const result = computeAnalysis(session);
+    expect(result.vaccines.find((entry) => entry.id === "pneumococcal")).toMatchObject({
+      status: "ok",
+      decision: { code: "completed_no_booster" },
+    });
+    expect(result.vaccines.find((entry) => entry.id === "dtp")).toMatchObject({
+      status: "ok",
+      decision: { code: "scheduled_future", next_due_date: "2037-11-29" },
+    });
+
+    // Adolescent MenB with Trumenba (6m interval) and MENINGOCOCCAL_C
+    const teen = reviewedSession();
+    teen.patient_extracted.birth_date.value = "2008-05-01";
+    teen.vaccinations_extracted.push(
+      dose("menc", "2020-05-01", ["MENINGOCOCCAL_C"], "MenC"),
+      dose("tr1", "2026-09-01", ["MEN_B"], "Trumenba"),
+    );
+    const teenResult = computeAnalysis(teen);
+    expect(teenResult.vaccines.find((entry) => entry.id === "meningococcal")).toMatchObject({
+      status: "ok",
+      decision: { code: "scheduled_future", next_due_date: "2027-03-01" },
+    });
   });
 });
