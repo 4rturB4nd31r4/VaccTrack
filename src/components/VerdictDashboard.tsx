@@ -23,7 +23,7 @@ import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/
 import { Button } from "@/components/ui/button";
 import { MasonryGrid } from "@/components/MasonryGrid";
 import { useSession } from "@/state/useSessionStore";
-import { analysisStatusLabel, analysisText } from "@/lib/analysis-copy";
+import { analysisStatusLabel, analysisText, isExplicitlySelfPay } from "@/lib/analysis-copy";
 import { usingMock } from "@/lib/api";
 import { fmt } from "@/lib/i18n";
 import { getHistoryStatusDetails, inferHistoryStatus, type HistoryGap } from "@/lib/review";
@@ -141,6 +141,10 @@ function Card({ vaccine }: { vaccine: AnalysisVaccine }) {
       ? formatSourceReference(vaccine.decision.booklet_check_hint, lang)
       : null;
   const formattedSources = formatOfficialSources(vaccine.sources, key, lang);
+  const selfPay = isExplicitlySelfPay(
+    vaccine.insurance_okp_2027.text,
+    vaccine.insurance_okp_2027.covered_without_rx,
+  );
 
   return (
     <article
@@ -235,18 +239,27 @@ function Card({ vaccine }: { vaccine: AnalysisVaccine }) {
         </p>
       </div>
 
-      {/* OKP 2027 coverage pill + concise description */}
-      <div className="mt-3 space-y-1.5">
+      {/* A negative without-prescription flag is not necessarily a coverage exclusion. */}
+      <div className="mt-3 space-y-1.5" role="group" aria-label={t.insuranceCoverage}>
+        <p className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+          {t.insuranceCoverage}
+        </p>
         <span
           className={cn(
             "inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-medium",
             vaccine.insurance_okp_2027.covered_without_rx
               ? "bg-success-soft text-success"
-              : "bg-secondary text-muted-foreground",
+              : selfPay
+                ? "bg-warning-soft text-foreground/85"
+                : "bg-secondary text-muted-foreground",
           )}
         >
-          {vaccine.insurance_okp_2027.covered_without_rx && <CheckCircle2 className="size-3 shrink-0" />}
-          {vaccine.insurance_okp_2027.covered_without_rx ? t.okpCoveredShort : t.okpNotConfirmedShort}
+          {vaccine.insurance_okp_2027.covered_without_rx
+            ? <CheckCircle2 className="size-3 shrink-0" />
+            : selfPay ? <Ban className="size-3 shrink-0" /> : <HelpCircle className="size-3 shrink-0" />}
+          {vaccine.insurance_okp_2027.covered_without_rx
+            ? t.okpCoveredShort
+            : selfPay ? t.okpNotCoveredShort : t.okpNotConfirmedShort}
         </span>
         <p className="text-[11px] leading-relaxed text-muted-foreground break-words">
           {vaccine.insurance_okp_2027.text}
