@@ -1,10 +1,11 @@
 "use client";
 
-import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from "react";
-import type { EvaluationResponse, Lang, VaccineSessionPayload } from "@/types/contract";
-import { emptySession } from "@/mocks/sampleResponses";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import type { EvaluationResponse, Lang, Region, VaccineSessionPayload } from "@/types/contract";
+import { emptySession } from "@/lib/session";
 import { formatSwissDate } from "@/lib/dates";
 import { DICTS, type Dict } from "@/lib/i18n";
+import { ApiError, evaluate, extract, errorCode, type ApiErrorCode } from "@/lib/api";
 
 export type View = "review" | "verdict" | "patient";
 
@@ -17,7 +18,15 @@ interface Store {
   started: boolean;
   setStarted: (b: boolean) => void;
   evaluation: EvaluationResponse | null;
-  setEvaluation: (e: EvaluationResponse | null) => void;
+  runEvaluation: (session?: VaccineSessionPayload) => Promise<void>;
+  evaluationPending: boolean;
+  evaluationError: ApiErrorCode | null;
+  importBooklet: (files: File[], append?: boolean, canton?: string) => Promise<void>;
+  extractionPending: boolean;
+  extractionError: ApiErrorCode | null;
+  setExtractionError: (error: ApiErrorCode | null) => void;
+  fictionalDataConfirmed: boolean;
+  setFictionalDataConfirmed: (confirmed: boolean) => void;
   view: View;
   setView: (v: View) => void;
   activePage: number;
@@ -42,23 +51,67 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const [birthInput, setBirthInput] = useState("");
   const [started, setStarted] = useState(false);
   const [evaluation, setEvaluation] = useState<EvaluationResponse | null>(null);
-  const [view, setView] = useState<View>("review");
+  const [view, setCurrentView] = useState<View>("review");
+  const [evaluationPending, setEvaluationPending] = useState(false);
+  const [evaluationError, setEvaluationError] = useState<ApiErrorCode | null>(null);
+  const [extractionPending, setExtractionPending] = useState(false);
+  const [extractionError, setExtractionError] = useState<ApiErrorCode | null>(null);
+  const [fictionalDataConfirmed, setFictionalDataConfirmed] = useState(false);
+  const evaluationRequest = useRef<AbortController | null>(null);
+  const extractionRequest = useRef<AbortController | null>(null);
   const [activePage, setActivePage] = useState(0);
   const [hoveredId, setHoveredId] = useState<string | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [focusIds, setFocusIds] = useState<string[]>([]);
 
-  const setPayload = useCallback(
-    (fn: (p: VaccineSessionPayload) => VaccineSessionPayload) => setP(fn),
-    [],
-  );
   const appLang = payload.session_context.app_language;
-  const setAppLang = useCallback(
-    (l: Lang) => setP((p) => ({ ...p, session_context: { ...p.session_context, app_language: l } })),
-    [],
-  );
+  useEffect(() => { document.documentElement.lang = appLang; }, [appLang]);
+  const cancelEvaluation = useCallback(() => {
+    evaluationRequest.current?.abort();
+    evaluationRequest.current = null;
+    setEvaluationPending(false);
+    setEvaluationError(null);
+  }, []);
+  const setPayload = useCallback((fn: (p: VaccineSessionPayload) => VaccineSessionPayload) => {
+    if (evaluationRequest.current) cancelEvaluation();
+    setP(fn);
+  }, [cancelEvaluation]);
+  const setView = useCallback((next: View) => {
+    if (next === "review") cancelEvaluation();
+    setCurrentView(next);
+  }, [cancelEvaluation]);
+
+  const runEvaluation = useCallback(async (session = payload) => {
+    evaluationRequest.current?.abort();
+    const controller = new AbortController();
+    evaluationRequest.current = controller;
+    setEvaluation(null);
+    setEvaluationError(null);
+    setEvaluationPending(true);
+    try {
+      const result = await evaluate(session, controller.signal);
+      if (controller.signal.aborted) return;
+      setEvaluation(result);
+      setCurrentView(view === "patient" ? "patient" : "verdict");
+    } catch (error) {
+      if (!controller.signal.aborted) setEvaluationError(errorCode(error));
+    } finally {
+      if (evaluationRequest.current === controller) {
+        evaluationRequest.current = null;
+        setEvaluationPending(false);
+      }
+    }
+  }, [payload, view]);
+
+  const setAppLang = useCallback((language: Lang) => {
+    if (language === appLang) return;
+    const next = { ...payload, session_context: { ...payload.session_context, app_language: language } };
+    setP(next);
+    if (view !== "review" || evaluationPending) void runEvaluation(next);
+  }, [appLang, evaluationPending, payload, runEvaluation, view]);
 
   const load = useCallback((p: VaccineSessionPayload) => {
+    cancelEvaluation();
     setP((old) => ({
       ...p,
       session_context: {
@@ -69,15 +122,106 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     }));
     setBirthInput(formatSwissDate(p.patient_extracted.birth_date.value));
     setEvaluation(null);
-    setView("review");
+    setCurrentView("review");
     setActivePage(0);
     setHoveredId(null);
     setSelectedId(null);
     setFocusIds([]);
     setStarted(true);
-  }, []);
+  }, [cancelEvaluation]);
+
+  const importBooklet = useCallback(async (files: File[], append = false, canton = payload.session_context.pharmacy_canton) => {
+    extractionRequest.current?.abort();
+    const controller = new AbortController();
+    extractionRequest.current = controller;
+    setExtractionPending(true);
+    setExtractionError(null);
+    try {
+      const result = await extract(files, { ...payload.session_context, pharmacy_canton: canton }, fictionalDataConfirmed, controller.signal);
+      if (controller.signal.aborted) return;
+      if (result.booklet_pages.length !== files.length) throw new ApiError("ocr_failed");
+
+      const offset = append ? payload.booklet_pages.length : 0;
+      const shift = (region: Region | null): Region | null =>
+        region ? { ...region, page_index: region.page_index + offset } : null;
+      const pages = files.map((file, index) => {
+        const page = result.booklet_pages[index]!;
+        return {
+          ...page,
+          page_index: index + offset,
+          page_id: `page_${index + offset}`,
+          src: URL.createObjectURL(file),
+        };
+      });
+      if (!append) {
+        load({ ...result, booklet_pages: pages });
+        return;
+      }
+
+      const incoming = result.patient_extracted;
+      for (const field of [incoming.birth_date, incoming.allergies, incoming.remarks]) {
+        field.source_region = shift(field.source_region);
+      }
+      if (!birthInput && incoming.birth_date.value) {
+        setBirthInput(formatSwissDate(incoming.birth_date.value));
+      }
+      setP((old) => {
+        const current = old.patient_extracted;
+        const mergeField = (key: "birth_date" | "allergies" | "remarks") => {
+          const existing = current[key];
+          const added = incoming[key];
+          if (!existing.value) return added.value || added.needs_review ? added : existing;
+          if (added.value && added.value !== existing.value) {
+            return { ...existing, needs_review: true, verified_by_pharmacist: false, read_status: "needs_review" as const };
+          }
+          return existing;
+        };
+        return {
+          ...old,
+          booklet_pages: [...old.booklet_pages, ...pages],
+          patient_extracted: {
+            birth_date: mergeField("birth_date"),
+            allergies: mergeField("allergies"),
+            remarks: mergeField("remarks"),
+            inferred_canton_from_zip: current.inferred_canton_from_zip ?? incoming.inferred_canton_from_zip,
+          },
+          pharmacist_triage: {
+            ...old.pharmacist_triage,
+            history_status: old.pharmacist_triage.history_status === "unknown_no_booklet"
+              ? result.pharmacist_triage.history_status
+              : old.pharmacist_triage.history_status === "partial_booklet"
+                ? "partial_booklet"
+                : result.pharmacist_triage.history_status,
+          },
+          vaccinations_extracted: [...old.vaccinations_extracted, ...result.vaccinations_extracted.map((row) => ({
+            ...row,
+            id: `${offset}_${row.id}`,
+            source_region: shift(row.source_region),
+            field_regions: row.field_regions && Object.fromEntries(
+              Object.entries(row.field_regions).map(([name, region]) => [name, { ...region, page_index: region.page_index + offset }]),
+            ),
+          }))],
+          extraction_warnings: [...new Set([...(old.extraction_warnings ?? []), ...(result.extraction_warnings ?? [])])],
+          extraction_warning_codes: [...new Set([...(old.extraction_warning_codes ?? []), ...(result.extraction_warning_codes ?? [])])],
+        };
+      });
+      setActivePage(offset);
+    } catch (error) {
+      if (!controller.signal.aborted) setExtractionError(errorCode(error));
+    } finally {
+      if (extractionRequest.current === controller) {
+        extractionRequest.current = null;
+        setExtractionPending(false);
+      }
+    }
+  }, [birthInput, fictionalDataConfirmed, load, payload]);
 
   const reset = useCallback(() => {
+    cancelEvaluation();
+    extractionRequest.current?.abort();
+    setExtractionPending(false);
+    setExtractionError(null);
+    setFictionalDataConfirmed(false);
     setP((old) => {
       old.booklet_pages.forEach(
         (pg) => pg.src?.startsWith("blob:") && URL.revokeObjectURL(pg.src),
@@ -88,12 +232,17 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     });
     setBirthInput("");
     setEvaluation(null);
-    setView("review");
+    setCurrentView("review");
     setActivePage(0);
     setHoveredId(null);
     setSelectedId(null);
     setFocusIds([]);
     setStarted(false);
+  }, [cancelEvaluation]);
+
+  useEffect(() => () => {
+    evaluationRequest.current?.abort();
+    extractionRequest.current?.abort();
   }, []);
 
   const select = useCallback(
@@ -120,7 +269,15 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       started,
       setStarted,
       evaluation,
-      setEvaluation,
+      runEvaluation,
+      evaluationPending,
+      evaluationError,
+      importBooklet,
+      extractionPending,
+      extractionError,
+      setExtractionError,
+      fictionalDataConfirmed,
+      setFictionalDataConfirmed,
       view,
       setView,
       activePage,
@@ -143,7 +300,15 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       birthInput,
       started,
       evaluation,
+      runEvaluation,
+      evaluationPending,
+      evaluationError,
+      importBooklet,
+      extractionPending,
+      extractionError,
+      fictionalDataConfirmed,
       view,
+      setView,
       activePage,
       hoveredId,
       selectedId,

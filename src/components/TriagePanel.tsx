@@ -2,8 +2,6 @@
 
 import { useState } from "react";
 import { AlertTriangle, Check, ChevronsUpDown, Loader2, ScanSearch } from "lucide-react";
-import { useMutation } from "@tanstack/react-query";
-import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import {
@@ -18,18 +16,16 @@ import { useSession } from "@/state/useSessionStore";
 import { CANTONS, CANTON_CODES } from "@/lib/cantons";
 import { LANGS, VACCINE_NAMES, fmt } from "@/lib/i18n";
 import { canEvaluate, getBlockers } from "@/lib/review";
-import { evaluate } from "@/lib/api";
 import {
   CORE_VACCINES,
   type HistoryStatus,
   type Lang,
   type TriageBoolField,
   type TriState as TriValue,
-  type VaccineSessionPayload,
 } from "@/types/contract";
 import { cn } from "@/lib/utils";
 
-const QUESTIONS: TriageBoolField[] = [
+const QUESTIONS: Exclude<TriageBoolField, "has_confirmed_covid19_infection_last_six_months">[] = [
   "is_pregnant",
   "is_immunocompromised",
   "has_autoimmune_disease",
@@ -166,23 +162,10 @@ function CantonPicker({
   );
 }
 
-export function useEvaluate() {
-  const { payload, setEvaluation, setView } = useSession();
-  return useMutation({
-    mutationFn: (override?: VaccineSessionPayload) => evaluate(override ?? payload),
-    onSuccess: (r) => {
-      setEvaluation(r);
-      setView("verdict");
-    },
-    onError: (e) => toast.error(e instanceof Error ? e.message : "Evaluation failed"),
-  });
-}
-
 export function TriagePanel() {
-  const { t, appLang, payload, setPayload, birthInput } = useSession();
+  const { t, appLang, payload, setPayload, birthInput, runEvaluation, evaluationPending, evaluationError, extractionPending } = useSession();
   const ctx = payload.session_context;
   const tri = payload.pharmacist_triage;
-  const run = useEvaluate();
   const b = getBlockers(payload, birthInput);
   const ok = canEvaluate(b);
   const setCtx = (patch: Partial<typeof ctx>) =>
@@ -341,6 +324,7 @@ export function TriagePanel() {
 
       <div className="flex flex-col gap-2 border-t pt-3 sm:flex-row sm:items-center sm:justify-between">
         <div className="min-w-0 text-xs text-muted-foreground">
+          {evaluationError && <p role="alert" className="text-danger">{t[`api_${evaluationError}`]}</p>}
           {msgs.length > 0 && (
             <>
               <span className="font-medium text-foreground">{t.blockers}</span> {msgs.join(" · ")}
@@ -349,12 +333,12 @@ export function TriagePanel() {
         </div>
         <Button
           size="lg"
-          disabled={!ok || run.isPending || ctx.requested_vaccines.length === 0}
-          onClick={() => run.mutate(undefined)}
+          disabled={!ok || evaluationPending || extractionPending || ctx.requested_vaccines.length === 0}
+          onClick={() => void runEvaluation()}
           className="shrink-0"
         >
-          {run.isPending ? <Loader2 className="animate-spin" /> : <ScanSearch />}{" "}
-          {run.isPending ? t.evaluating : t.evaluate}
+          {evaluationPending ? <Loader2 className="animate-spin" /> : <ScanSearch />}{" "}
+          {evaluationPending ? t.evaluating : t.evaluate}
         </Button>
       </div>
     </section>

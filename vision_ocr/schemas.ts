@@ -2,6 +2,15 @@ import { z } from "zod";
 
 const nullableText = z.string().nullable();
 const nullableConfidence = z.number().min(0).max(1).nullable();
+export const VisionRegion = z
+  .object({
+    x: z.number().min(0).max(1),
+    y: z.number().min(0).max(1),
+    width: z.number().min(0).max(1),
+    height: z.number().min(0).max(1),
+  })
+  .strict();
+export type VisionRegion = z.infer<typeof VisionRegion>;
 const calendarDate = z.iso.date().refine((value) => !value.startsWith("0000-"), {
   error: "The calendar year must be at least 0001.",
 });
@@ -24,6 +33,7 @@ export const ExtractedDose = z
     confidence: nullableConfidence.default(null),
     needs_review: z.boolean().default(true),
     verified_by_pharmacist: z.boolean().default(false),
+    region: VisionRegion.nullable().optional(),
   })
   .strict()
   .refine(
@@ -43,6 +53,9 @@ export const PatientHeader = z
     allergies: z.array(z.string()).default(() => []),
     remarks: nullableText.default(null),
     needs_review: z.boolean().default(true),
+    birth_date_region: VisionRegion.nullable().optional(),
+    allergies_region: VisionRegion.nullable().optional(),
+    remarks_region: VisionRegion.nullable().optional(),
   })
   .strict();
 export type PatientHeader = z.infer<typeof PatientHeader>;
@@ -53,6 +66,7 @@ export const BookletExtractionResult = z
     patient: PatientHeader.nullable().default(null),
     doses: z.array(ExtractedDose).default(() => []),
     warnings: z.array(z.string()).default(() => []),
+    image_needs_review: z.boolean().default(false),
   })
   .strict();
 export type BookletExtractionResult = z.infer<typeof BookletExtractionResult>;
@@ -69,6 +83,7 @@ export const VisionDose = z
     confidence: nullableConfidence,
     needs_review: z.boolean(),
     uncertain_fields: z.array(z.enum(["date", "vaccine", "lot_number", "stamp", "other"])),
+    region: VisionRegion.nullable().default(null),
   })
   .strict();
 export type VisionDose = z.infer<typeof VisionDose>;
@@ -81,6 +96,9 @@ export const VisionPatientHeader = z
     allergies: z.array(z.string()),
     remarks: nullableText,
     needs_review: z.boolean(),
+    birth_date_region: VisionRegion.nullable().default(null),
+    allergies_region: VisionRegion.nullable().default(null),
+    remarks_region: VisionRegion.nullable().default(null),
   })
   .strict();
 export type VisionPatientHeader = z.infer<typeof VisionPatientHeader>;

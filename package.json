@@ -5,7 +5,7 @@
   "description": "Trusted Vaccine Navigator — Swiss pharmacy vaccination verification workspace and API (GSK × START Hack League Zurich 2026)",
   "scripts": {
     "dev": "next dev",
-    "build": "next build",
+    "build": "next build --webpack",
     "start": "next start",
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",

@@ -1,0 +1,210 @@
+{
+  "AG": {
+    "row": 2,
+    "document": "Merkblatt Durchführung von Impfungen in Apotheken (Kantonsapotheker Dienst AG)",
+    "url": "https://www.ag.ch/media/kanton-aargau/dgs/dokumente/gesundheit/dienste-fuer-fachpersonen/berufsbewilligungen/apotheker/merkblatt-impfen-per-11-06-2026.pdf",
+    "date": "11.06.2026",
+    "verification": "Confirmed",
+    "firstRuleRow": 2
+  },
+  "AI": {
+    "row": 3,
+    "document": "pharmaSuisse – Erlaubte Impfungen in der Apotheke nach Kantonen (Stand 11.11.2026)",
+    "url": "https://pharmasuisse.org/system/files/media/documents/2026-11/261111_Erlaubte%20Impfungen%20in%20der%20Apotheke%20nach%20Kantonen.pdf",
+    "date": "11.11.2026",
+    "verification": "Confirmed (pharmaSuisse only)",
+    "firstRuleRow": 10
+  },
+  "AR": {
+    "row": 4,
+    "document": "Merkblatt zur Anwendung verschreibungspflichtiger Arzneimittel in öffentlichen Apotheken (AR, 2026)",
+    "url": "https://ar.ch/fileadmin/user_upload/Departement_Gesundheit_Soziales/Amt_fuer_Gesundheit/04_AMD/04_Fachstelle_Heilmittelkontrolle/Heilmittelkontrolle/2026_Merkblatt_zur_Anwendung_verschreibungspflichtiger.pdf",
+    "date": "06.2026 (v5.0)",
+    "verification": "Confirmed",
+    "firstRuleRow": 18
+  },
+  "BE": {
+    "row": 5,
+    "document": "Gesundheitsverordnung BE (BSG 811.111) Art. 19; summary by Apothekerverband des Kantons Bern",
+    "url": "https://apobern.ch/dienstleistungen/",
+    "date": "01.01.2026",
+    "verification": "Confirmed (cantonal text + pharmaSuisse)",
+    "firstRuleRow": 26
+  },
+  "BL": {
+    "row": 6,
+    "document": "Merkblatt Impfen in Apotheken BL (Amt für Gesundheit, Stand Mai 2026)",
+    "url": "https://bl-api.webcloud7.ch/politik-und-behorden/direktionen/volkswirtschafts-und-gesundheitsdirektion/amt-fur-gesundheit/heilmittel/merkblaetter-und-leitlinien-1/merkblaetter-und-leitlinien/merkblatt-impfen.pdf/@@download/file/Merkblatt%20Impfen.pdf",
+    "date": "05.2026",
+    "verification": "Confirmed",
+    "firstRuleRow": 34
+  },
+  "BS": {
+    "row": 7,
+    "document": "Regierungsratsbeschluss 21.04.2026, Heilmittelverordnung § 12a",
+    "url": "https://www.bs.ch/api/government-resolutions/document/236e4ea47ca7472db56c809a10f69538-332/3/Dokument",
+    "date": "21.04.2026",
+    "verification": "Confirmed (cantonal text + pharmaSuisse)",
+    "firstRuleRow": 42
+  },
+  "FR": {
+    "row": 8,
+    "document": "Ordonnance DSAS concernant les vaccinations par les pharmaciens (RSF 821.45.112), version 01.01.2024",
+    "url": "https://fr.lexwork.naz.ch/fr/dta/821.45.112.pdf",
+    "date": "01.01.2024",
+    "verification": "Confirmed",
+    "firstRuleRow": 50
+  },
+  "GE": {
+    "row": 9,
+    "document": "ge.ch – Vaccination en pharmacie",
+    "url": "https://www.ge.ch/protection-vaccination/vaccination-pharmacie",
+    "date": "03.07.2026",
+    "verification": "Confirmed (cantonal text + pharmaSuisse)",
+    "firstRuleRow": 58
+  },
+  "GL": {
+    "row": 10,
+    "document": "Verordnung über Berufe und Einrichtungen der Gesundheitsversorgung, Art. 15b (amendment 21.01.2020)",
+    "url": "https://gesetze.gl.ch/frontend/change_document_file_dictionaries/381/download_pdf_file?locale=de",
+    "date": "21.01.2020",
+    "verification": "Confirmed (older cantonal text + pharmaSuisse)",
+    "firstRuleRow": 66
+  },
+  "GR": {
+    "row": 11,
+    "document": "Verordnung zum Gesundheitsgesetz (VOzGesG, BR 500.010) Art. 9, Stand 01.01.2025",
+    "url": "https://www.lexfind.ch/tol/8558/de",
+    "date": "01.01.2025",
+    "verification": "Confirmed",
+    "firstRuleRow": 74
+  },
+  "JU": {
+    "row": 12,
+    "document": "pharmaSuisse – Erlaubte Impfungen in der Apotheke nach Kantonen (Stand 11.11.2026)",
+    "url": "https://pharmasuisse.org/system/files/media/documents/2026-11/261111_Erlaubte%20Impfungen%20in%20der%20Apotheke%20nach%20Kantonen.pdf",
+    "date": "11.11.2026",
+    "verification": "Confirmed (pharmaSuisse only)",
+    "firstRuleRow": 82
+  },
+  "LU": {
+    "row": 13,
+    "document": "Medizinalberufeverordnung (SRL 805) § 14 Abs. 1bis",
+    "url": "https://srl.lu.ch/app/de/texts_of_law/805",
+    "date": "01.05.2025",
+    "verification": "Confirmed",
+    "firstRuleRow": 90
+  },
+  "NE": {
+    "row": 14,
+    "document": "Arrêté fixant la liste des vaccins pouvant être administrés par les pharmaciens (05.09.2023)",
+    "url": "https://www.ne.ch/sites/default/files/2025-10/ArreteCE_ListeVaccinsAutorises.pdf",
+    "date": "05.09.2023",
+    "verification": "Confirmed (cantonal text prevails over pharmaSuisse)",
+    "firstRuleRow": 98
+  },
+  "NW": {
+    "row": 15,
+    "document": "pharmaSuisse – Erlaubte Impfungen in der Apotheke nach Kantonen (Stand 11.11.2026)",
+    "url": "https://pharmasuisse.org/system/files/media/documents/2026-11/261111_Erlaubte%20Impfungen%20in%20der%20Apotheke%20nach%20Kantonen.pdf",
+    "date": "11.11.2026",
+    "verification": "Confirmed (pharmaSuisse only)",
+    "firstRuleRow": 106
+  },
+  "OW": {
+    "row": 16,
+    "document": "pharmaSuisse – Erlaubte Impfungen in der Apotheke nach Kantonen (Stand 11.11.2026)",
+    "url": "https://pharmasuisse.org/system/files/media/documents/2026-11/261111_Erlaubte%20Impfungen%20in%20der%20Apotheke%20nach%20Kantonen.pdf",
+    "date": "11.11.2026",
+    "verification": "Confirmed (pharmaSuisse only)",
+    "firstRuleRow": 114
+  },
+  "SG": {
+    "row": 17,
+    "document": "Heilmittelverordnung (sGS 314.3) Art. 18b (version 01.02.2021)",
+    "url": "https://lexaris.de/book/version/documentflat/head/256645",
+    "date": "01.02.2021",
+    "verification": "Confirmed (older cantonal text + pharmaSuisse)",
+    "firstRuleRow": 122
+  },
+  "SH": {
+    "row": 18,
+    "document": "pharmaSuisse – Erlaubte Impfungen in der Apotheke nach Kantonen (Stand 11.11.2026)",
+    "url": "https://pharmasuisse.org/system/files/media/documents/2026-11/261111_Erlaubte%20Impfungen%20in%20der%20Apotheke%20nach%20Kantonen.pdf",
+    "date": "11.11.2026",
+    "verification": "Confirmed (pharmaSuisse only)",
+    "firstRuleRow": 130
+  },
+  "SO": {
+    "row": 19,
+    "document": "Merkblatt Impfen und Blutentnahme durch Apotheker/-innen (v1.1)",
+    "url": "https://so.ch/fileadmin/internet/ddi/ddi-gesa/PDF/Aufsicht_und_Bewilligungen/Gesundheitsfachpersonen/Infoschreiben_Merkblaetter/2026-03-06_Merkblatt-Impfen_und_Blutentnahme_durch.pdf",
+    "date": "06.03.2026",
+    "verification": "Confirmed (cantonal text + pharmaSuisse)",
+    "firstRuleRow": 138
+  },
+  "SZ": {
+    "row": 20,
+    "document": "Liste der bewilligten Impfungen (Verfügung 906/2025) + Merkblatt",
+    "url": "https://www.sz.ch/public/upload/assets/91058/Liste_der_bewilligten_Impfungen_zur_Verabreichung_in_Apotheken_im_Kanton_Schwyz.pdf?fp=2",
+    "date": "01.01.2026",
+    "verification": "Confirmed",
+    "firstRuleRow": 146
+  },
+  "TG": {
+    "row": 21,
+    "document": "Heilmittelverordnung TG § 11a (Stand 01.07.2024)",
+    "url": "https://www.rechtsbuch.tg.ch/api/de/versions/2795/pdf_file",
+    "date": "01.07.2024",
+    "verification": "Confirmed (cantonal text + pharmaSuisse)",
+    "firstRuleRow": 154
+  },
+  "TI": {
+    "row": 22,
+    "document": "Rendiconto Ufficio del farmacista cantonale 2024; Info med 2024",
+    "url": "https://www4.ti.ch/fileadmin/DSS/DSP/UFC/PDF/Rendiconto_OFCT_2024.pdf",
+    "date": "2024",
+    "verification": "Confirmed (older cantonal text + pharmaSuisse)",
+    "firstRuleRow": 162
+  },
+  "UR": {
+    "row": 23,
+    "document": "Reglement über die Berufe und Organisationen im Gesundheitswesen (30.2117) Art. 4, Stand 01.09.2023",
+    "url": "https://www.lexfind.ch/tol/18235/de",
+    "date": "01.09.2023",
+    "verification": "Confirmed (cantonal text + pharmaSuisse)",
+    "firstRuleRow": 170
+  },
+  "VD": {
+    "row": 24,
+    "document": "pharmaSuisse – Erlaubte Impfungen in der Apotheke nach Kantonen (Stand 11.11.2026)",
+    "url": "https://pharmasuisse.org/system/files/media/documents/2026-11/261111_Erlaubte%20Impfungen%20in%20der%20Apotheke%20nach%20Kantonen.pdf",
+    "date": "11.11.2026",
+    "verification": "Confirmed (pharmaSuisse only)",
+    "firstRuleRow": 178
+  },
+  "VS": {
+    "row": 25,
+    "document": "vs.ch – Pharmaciens (Service de la santé publique)",
+    "url": "https://www.vs.ch/fr/web/ssp/pharmaciens",
+    "date": "Undated page (checked 02.12.2026)",
+    "verification": "Confirmed (cantonal text + pharmaSuisse)",
+    "firstRuleRow": 186
+  },
+  "ZG": {
+    "row": 26,
+    "document": "Gesundheitsdirektion Zug – Liste der zulässigen Impfungen; Merkblatt Impfen in Apotheken",
+    "url": "https://kr-geschaefte.zug.ch/dokumente/12409/3539-2-17634_Beilage_1_Beschluss-GD.pdf",
+    "date": "21.12.2023 (in force 01.01.2024)",
+    "verification": "Confirmed",
+    "firstRuleRow": 194
+  },
+  "ZH": {
+    "row": 27,
+    "document": "zh.ch – Arzneimittel (MedBV § 24 Abs. 3)",
+    "url": "https://www.zh.ch/de/gesundheit/heilmittel-betriebe/arznei-betaeubungsmittel.html",
+    "date": "22.09.2026",
+    "verification": "Confirmed",
+    "firstRuleRow": 202
+  }
+}

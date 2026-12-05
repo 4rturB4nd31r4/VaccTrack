@@ -7,8 +7,8 @@ import type {
   VaccinationEntry,
   VaccineSessionPayload,
 } from "@/types/contract";
-import { CORE_VACCINES } from "@/types/contract";
-import { emptyTriage } from "@/lib/review";
+import { emptySession } from "@/lib/session";
+export { emptySession } from "@/lib/session";
 
 export type DemoId = "B1" | "B2" | "B3" | "B4" | "B5";
 export const DEMOS: { id: DemoId; label: string; canton: string }[] = [
@@ -897,31 +897,6 @@ function b5Rows(): VaccinationEntry[] {
       source_region: rightRow(1, 0.54),
     }),
   ];
-}
-
-export function emptySession(canton = ""): VaccineSessionPayload {
-  return {
-    session_context: {
-      reference_date: "2026-12-05",
-      pharmacy_canton: canton,
-      app_language: "de",
-      patient_language: "de",
-      requested_vaccines: [...CORE_VACCINES],
-    },
-    booklet_pages: [],
-    pharmacist_triage: emptyTriage(),
-    patient_extracted: {
-      birth_date: {
-        ...field("patient_birth_date", null, 0, null),
-        needs_review: false,
-        read_status: "verified",
-      },
-      inferred_canton_from_zip: null,
-      allergies: { ...field("patient_allergies", null, 1, null) },
-      remarks: { ...field("patient_remarks", null, 1, null) },
-    },
-    vaccinations_extracted: [],
-  };
 }
 
 export function demoSession(id: DemoId): VaccineSessionPayload {

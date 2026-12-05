@@ -1,9 +1,7 @@
 "use client";
 
-import { useState } from "react";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { Button } from "@/components/ui/button";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import { Toaster } from "@/components/ui/sonner";
 import { SessionProvider, useSession } from "@/state/useSessionStore";
 import { AppHeader } from "@/components/AppHeader";
 import { BookletStart, BookletViewer } from "@/components/BookletViewer";
@@ -13,7 +11,19 @@ import { VerdictDashboard } from "@/components/VerdictDashboard";
 import { PatientExplainer } from "@/components/PatientExplainer";
 
 function Workspace() {
-  const { started, view, t } = useSession();
+  const { started, view, t, evaluation, evaluationPending, evaluationError, runEvaluation, setView } = useSession();
+  if (view !== "review" && !evaluation) {
+    return (
+      <div className="mx-auto max-w-xl space-y-3 rounded-lg border bg-card p-5">
+        {evaluationPending && <p role="status">{t.evaluating}</p>}
+        {evaluationError && <p role="alert">{t[`api_${evaluationError}`]}</p>}
+        <div className="flex gap-2">
+          <Button variant="outline" onClick={() => setView("review")}>{t.backToReview}</Button>
+          {evaluationError && <Button onClick={() => void runEvaluation()}>{t.evaluate}</Button>}
+        </div>
+      </div>
+    );
+  }
   if (view === "patient") return <PatientExplainer />;
   if (!started) {
     return (
@@ -46,21 +56,16 @@ function Workspace() {
 }
 
 export function VaccineNavigatorApp() {
-  const [queryClient] = useState(() => new QueryClient());
-
   return (
-    <QueryClientProvider client={queryClient}>
-      <SessionProvider>
-        <TooltipProvider delayDuration={200}>
-          <div className="min-h-screen bg-background">
-            <AppHeader />
-            <main className="mx-auto max-w-[1600px] p-4">
-              <Workspace />
-            </main>
-          </div>
-          <Toaster />
-        </TooltipProvider>
-      </SessionProvider>
-    </QueryClientProvider>
+    <SessionProvider>
+      <TooltipProvider delayDuration={200}>
+        <div className="min-h-screen bg-background">
+          <AppHeader />
+          <main className="mx-auto max-w-[1600px] p-4">
+            <Workspace />
+          </main>
+        </div>
+      </TooltipProvider>
+    </SessionProvider>
   );
 }

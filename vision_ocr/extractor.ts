@@ -44,6 +44,7 @@ export interface BookletExtractionOptions {
   sourceImageName?: string;
   asJsonString?: boolean;
   engine?: VisionEngine;
+  signal?: AbortSignal;
 }
 
 function parseDate(raw: string | null): [DatePrecision, string | null] {
@@ -134,6 +135,7 @@ function extractDose(raw: VisionDose, id: string): [ExtractedDose, string[]] {
     confidence: raw.confidence,
     needs_review: warnings.length > 0,
     verified_by_pharmacist: false,
+    region: raw.region,
   }, warnings.map((warning) => `Dose ${id}. ${warning}`)];
 }
 
@@ -160,6 +162,9 @@ function extractPatient(raw: VisionPatientHeader): [PatientHeader, string[]] {
     allergies: raw.allergies,
     remarks: raw.remarks,
     needs_review: warnings.length > 0,
+    birth_date_region: raw.birth_date_region,
+    allergies_region: raw.allergies_region,
+    remarks_region: raw.remarks_region,
   }, warnings];
 }
 
@@ -189,19 +194,18 @@ export async function extractBookletFromBuffer(
 imageBytes: Buffer | Uint8Array,
 options: BookletExtractionOptions = {},
 ): Promise<BookletExtractionResult | string> {
-  const bytes = Uint8Array.from(imageBytes);
-  const image = Buffer.from(bytes.buffer);
+  const image = Buffer.isBuffer(imageBytes) ? imageBytes : Buffer.from(imageBytes);
   const mediaType = detectMediaType(image);
   if (options.mediaType !== undefined && options.mediaType.trim().toLowerCase() !== mediaType) {
     throw new VisionExtractionError("O mediaType informado não corresponde ao formato da imagem.");
   }
-  const imageId = createHash("sha256").update(bytes).digest("hex").slice(0, 16);
+  const imageId = createHash("sha256").update(image).digest("hex").slice(0, 16);
   const sourceImage = posix.basename(options.sourceImageName?.replaceAll("\\", "/") ?? "")
     || (mediaType === "image/png" ? "booklet.png" : "booklet.jpg");
   const engine = options.engine ?? HttpVisionEngine.fromEnv();
   let response: unknown;
   try {
-    response = await engine.transcribe(image, mediaType);
+    response = await engine.transcribe(image, mediaType, options.signal);
   } catch (error) {
     if (error instanceof VisionExtractionError) throw error;
     throw new VisionExtractionError("Falha durante a transcrição da imagem.");
@@ -211,7 +215,13 @@ options: BookletExtractionOptions = {},
     throw new VisionExtractionError("O motor de visão retornou uma transcrição inválida.");
   }
 
-  const result: BookletExtractionResult = { source_image: sourceImage, patient: null, doses: [], warnings: [] };
+  const result: BookletExtractionResult = {
+    source_image: sourceImage,
+    patient: null,
+    doses: [],
+    warnings: [],
+    image_needs_review: transcription.data.image_needs_review,
+  };
   if (transcription.data.image_needs_review) {
     result.warnings.push("A imagem precisa de conferência. Algumas entradas podem estar ausentes.");
   }

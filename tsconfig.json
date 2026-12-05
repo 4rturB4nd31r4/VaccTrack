@@ -40,7 +40,6 @@
     "src/**/*.tsx",
     "vision_ocr/**/*.ts",
     "consultation.ts",
-    "firstValidation.ts",
     "next.config.ts",
     "vitest.config.mts",
     ".next/types/**/*.ts",

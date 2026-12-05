@@ -1,4 +1,4 @@
-// Mirrors backend/schemas.py (VaccineSessionPayload + EvaluationResponse). Keep 1:1 with the team contract.
+// Shared client and server contract for the vaccination session API.
 export type Lang = "de" | "fr" | "en" | "it";
 export type VaccineKey =
   | "influenza"
@@ -30,6 +30,7 @@ export interface Region {
 export type ReadStatus = "verified" | "needs_review" | "unverifiable";
 export type DatePrecision = "full" | "month_year" | "year_only" | "illegible";
 export type HistoryStatus = "from_booklet" | "partial_booklet" | "unknown_no_booklet";
+export type ExtractionWarning = "page" | "noDoses" | "birth";
 
 export interface SessionContext {
   reference_date: string;
@@ -61,6 +62,7 @@ export interface PharmacistTriage {
   has_medical_prescription: boolean;
   lives_or_visits_fsme_risk_area: TriState;
   close_contact_infant_under_6m: TriState;
+  has_confirmed_covid19_infection_last_six_months?: TriState;
   history_status: HistoryStatus;
 }
 export type TriageBoolField = Exclude<keyof PharmacistTriage, "risk_conditions" | "history_status">;
@@ -101,6 +103,7 @@ export interface VaccinationEntry {
   verified_by_pharmacist: boolean;
   source_region: Region | null;
   field_regions: Record<string, Region> | null;
+  review_note?: string;
   /** Frontend only: pharmacist chose to ignore an unreadable row. Ignored rows are not sent. */
   ignored?: boolean;
 }
@@ -110,6 +113,8 @@ export interface VaccineSessionPayload {
   pharmacist_triage: PharmacistTriage;
   patient_extracted: PatientExtracted;
   vaccinations_extracted: VaccinationEntry[];
+  extraction_warnings?: string[];
+  extraction_warning_codes?: ExtractionWarning[];
 }
 
 export type AssessmentStatus =
@@ -132,6 +137,7 @@ export interface Citation {
   date: string;
   passage: string;
   url: string;
+  locator?: string;
 }
 export interface TraceStep {
   step: number;
@@ -146,7 +152,7 @@ export interface VaccineAssessment {
   cantonal_min_age: number | null;
   combo_restriction: string | null;
   cantonal_conflict_note: string | null;
-  okp_reimbursed: boolean;
+  okp_reimbursed: boolean | null;
   okp_note: string | null;
   franchise_exempt: boolean;
   doctor_needed: boolean;

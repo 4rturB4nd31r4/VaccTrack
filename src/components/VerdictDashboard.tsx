@@ -27,7 +27,7 @@ import type {
   VaccineAssessment,
   VaccineSessionPayload,
 } from "@/types/contract";
-import { TriState, useEvaluate } from "./TriagePanel";
+import { TriState } from "./TriagePanel";
 import { cn } from "@/lib/utils";
 
 const statusTone: Record<AssessmentStatus, string> = {
@@ -116,9 +116,14 @@ function Card({ a }: { a: VaccineAssessment }) {
             a.okp_reimbursed ? "bg-success-soft text-success" : "bg-muted text-muted-foreground",
           )}
         >
-          {a.okp_reimbursed ? `OKP ✓${a.franchise_exempt ? ` · ${t.okpFranchise}` : ""}` : t.selfPay}
+          {a.okp_reimbursed
+            ? `OKP ✓${a.franchise_exempt ? ` · ${t.okpFranchise}` : ""}`
+            : a.okp_reimbursed === null
+              ? t.coverageUnknown
+              : t.coverageUnavailable}
         </span>
       </div>
+      {a.okp_note && <p className="mt-1 text-xs text-muted-foreground">{a.okp_note}</p>}
       {(a.doctor_reason || a.combo_restriction || a.cantonal_conflict_note) && (
         <ul className="mt-2 space-y-1 text-xs">
           {[a.doctor_reason, a.combo_restriction, a.cantonal_conflict_note]
@@ -159,14 +164,14 @@ function Card({ a }: { a: VaccineAssessment }) {
             <ul className="space-y-2 text-xs">
               {a.citations.map((c) => (
                 <li
-                  key={c.source_id + c.document}
+                  key={`${c.source_id}|${c.document}|${c.locator ?? c.passage}`}
                   className="rounded border-l-2 border-ink bg-muted p-2"
                 >
                   <p className="font-medium">
                     <span className="font-mono">[{c.source_id}]</span> {c.document}
                   </p>
                   <p className="text-muted-foreground">
-                    {c.version} · {formatSwissDate(c.date) || c.date}
+                    {c.version} · {formatSwissDate(c.date) || c.date}{c.locator ? ` · ${c.locator}` : ""}
                   </p>
                   {c.passage && <p className="mt-1 italic">“{c.passage}”</p>}
                   {c.url && (
@@ -176,7 +181,7 @@ function Card({ a }: { a: VaccineAssessment }) {
                       rel="noreferrer"
                       className="mt-1 inline-flex items-center gap-1 text-primary underline"
                     >
-                      Link <ExternalLink className="size-3" />
+                      {t.whereToCheck} <ExternalLink className="size-3" />
                     </a>
                   )}
                 </li>
@@ -204,8 +209,7 @@ function Card({ a }: { a: VaccineAssessment }) {
 }
 
 export function VerdictDashboard() {
-  const { t, evaluation, setView, payload, setPayload, setFocusIds } = useSession();
-  const run = useEvaluate();
+  const { t, evaluation, setView, payload, setPayload, setFocusIds, runEvaluation } = useSession();
   if (!evaluation) return null;
   return (
     <section className="space-y-4">
@@ -251,7 +255,7 @@ export function VerdictDashboard() {
                 </div>
                 <TriState
                   label={q.question}
-                  value={payload.pharmacist_triage[q.field] as boolean | null}
+                  value={payload.pharmacist_triage[q.field] ?? null}
                   allowNull={false}
                   onChange={(v) => {
                     const next: VaccineSessionPayload = {
@@ -259,7 +263,7 @@ export function VerdictDashboard() {
                       pharmacist_triage: { ...payload.pharmacist_triage, [q.field]: v },
                     };
                     setPayload(() => next);
-                    run.mutate(next);
+                    void runEvaluation(next);
                   }}
                 />
               </div>

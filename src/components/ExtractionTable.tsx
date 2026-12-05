@@ -24,6 +24,7 @@ import type { ExtractedField, VaccinationEntry } from "@/types/contract";
 import { formatSwissDate, maskSwissDate, parseRawDate, parseSwissDate } from "@/lib/dates";
 import { Textarea } from "@/components/ui/textarea";
 import { READ_LABELS, fmt } from "@/lib/i18n";
+import { OCR_COPY } from "@/lib/ocrCopy";
 import { rowBlocks } from "@/lib/review";
 import { inferAntigensFromLabel } from "@/lib/vaccineMap";
 import { cn } from "@/lib/utils";
@@ -258,9 +259,9 @@ function Row({ v, dup }: { v: VaccinationEntry; dup: VaccinationEntry | undefine
             update({
               date_raw: dateDraft,
               ...parsed,
-              read_status: parsed.date_precision === "illegible" ? "unverifiable" : "verified",
-              needs_review: parsed.date_precision !== "full",
-              verified_by_pharmacist: parsed.date_precision !== "illegible",
+              read_status: parsed.date_precision === "illegible" ? "unverifiable" : "needs_review",
+              needs_review: true,
+              verified_by_pharmacist: false,
             });
           }}
           className="h-8 bg-card font-mono text-sm"
@@ -286,13 +287,11 @@ function Row({ v, dup }: { v: VaccinationEntry; dup: VaccinationEntry | undefine
             const inferred = inferAntigensFromLabel(nextLabel);
             update({
               vaccine_raw: nextLabel,
-              verified_by_pharmacist: true,
-              ...(inferred
-                ? {
-                    mapped_antigens: inferred.mapped_antigens,
-                    in_core_scope: inferred.in_core_scope,
-                  }
-                : {}),
+              verified_by_pharmacist: false,
+              read_status: "needs_review",
+              needs_review: true,
+              mapped_antigens: inferred?.mapped_antigens ?? [],
+              in_core_scope: inferred?.in_core_scope ?? true,
             });
           }}
           className="h-8 bg-card text-sm"
@@ -379,8 +378,11 @@ function Row({ v, dup }: { v: VaccinationEntry; dup: VaccinationEntry | undefine
             · <span className="font-mono">{pct(v.confidence)}</span>
           </span>
           {tone === "bad" && <span className="text-[11px] text-danger">{t.illegibleHint}</span>}
+          {blocks && v.review_note && (
+            <span className="text-[11px] text-warning">{OCR_COPY[appLang].row}</span>
+          )}
           <div className="flex flex-wrap gap-1" onClick={(e) => e.stopPropagation()}>
-            {blocks && v.read_status !== "unverifiable" && (
+            {!v.ignored && !v.verified_by_pharmacist && (v.vaccine_raw.trim() || v.date_raw.trim()) && (
               <Button
                 size="sm"
                 className="h-7 px-2 text-xs"
@@ -389,7 +391,7 @@ function Row({ v, dup }: { v: VaccinationEntry; dup: VaccinationEntry | undefine
                 <Check /> {t.confirm}
               </Button>
             )}
-            {blocks && v.read_status === "unverifiable" && (
+            {!v.ignored && (
               <Button
                 size="sm"
                 variant="outline"
@@ -541,8 +543,10 @@ function RowsTable({ rows }: { rows: VaccinationEntry[] }) {
 }
 
 export function ExtractionTable() {
-  const { t, payload, setPayload } = useSession();
+  const { t, appLang, payload, setPayload } = useSession();
   const rows = payload.vaccinations_extracted;
+  const warnings = payload.extraction_warning_codes?.map((code) => OCR_COPY[appLang][code])
+    ?? payload.extraction_warnings ?? [];
   const core = rows.filter((r) => r.in_core_scope);
   const other = rows.filter((r) => !r.in_core_scope);
   const addRow = () =>
@@ -551,7 +555,7 @@ export function ExtractionTable() {
       vaccinations_extracted: [
         ...p.vaccinations_extracted,
         {
-          id: `man_${Date.now()}`,
+          id: `man_${crypto.randomUUID()}`,
           source: "manual",
           in_core_scope: true,
           page_section: "—",
@@ -566,17 +570,21 @@ export function ExtractionTable() {
           has_official_stamp: false,
           notes: null,
           confidence: 1,
-          read_status: "verified",
-          needs_review: false,
-          verified_by_pharmacist: true,
+          read_status: "needs_review",
+          needs_review: true,
+          verified_by_pharmacist: false,
           source_region: null,
           field_regions: null,
         },
       ],
     }));
-  const showBackendNote = payload.booklet_pages.length > 0 && rows.length === 0;
   return (
     <section className="space-y-2">
+      {warnings.length > 0 && (
+        <ul role="status" className="list-disc rounded-md bg-warning-soft py-2 pl-7 pr-3 text-sm">
+          {warnings.map((warning) => <li key={warning}>{warning}</li>)}
+        </ul>
+      )}
       <Tabs defaultValue="core">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <TabsList>
@@ -593,9 +601,6 @@ export function ExtractionTable() {
             <Plus /> {t.addRow}
           </Button>
         </div>
-        {showBackendNote && (
-          <p className="mt-2 rounded-md bg-info-soft p-3 text-sm text-info">{t.needsBackend}</p>
-        )}
         <TabsContent value="core">
           <RowsTable rows={core} />
         </TabsContent>

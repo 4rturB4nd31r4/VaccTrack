@@ -6,7 +6,7 @@ import {
   TransformWrapper,
   type ReactZoomPanPinchRef,
 } from "react-zoom-pan-pinch";
-import { BookOpen, Camera, FilePlus2, Keyboard, Maximize2, Minus, Plus, Upload } from "lucide-react";
+import { BookOpen, Camera, FilePlus2, Keyboard, Loader2, Maximize2, Minus, Plus, Upload } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -15,9 +15,10 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { useSession } from "@/state/useSessionStore";
-import { DEMOS, demoSession, emptySession } from "@/mocks/sampleResponses";
-import type { BookletPage, Region } from "@/types/contract";
-import { extract } from "@/lib/api";
+import { emptySession } from "@/lib/session";
+import { BOOKLET_SAMPLES } from "@/lib/bookletSamples";
+import type { Region } from "@/types/contract";
+import { usingMock } from "@/lib/api";
 import { cn } from "@/lib/utils";
 
 interface Box {
@@ -26,57 +27,83 @@ interface Box {
   tone: "verified" | "review" | "unverifiable" | "neutral";
 }
 
-function readImage(file: File, index: number): Promise<BookletPage> {
-  const src = URL.createObjectURL(file);
-  return new Promise((resolve) => {
-    const img = new Image();
-    img.onload = () =>
-      resolve({
-        page_index: index,
-        page_id: `page_${index}`,
-        filename: file.name,
-        width_px: img.naturalWidth,
-        height_px: img.naturalHeight,
-        rotation_deg: 0,
-        src,
-      });
-    img.onerror = () =>
-      resolve({
-        page_index: index,
-        page_id: `page_${index}`,
-        filename: file.name,
-        width_px: 1600,
-        height_px: 1200,
-        rotation_deg: 0,
-        src,
-      });
-    img.src = src;
-  });
+const IMAGE_TYPES = "image/jpeg,image/png";
+
+function UploadNotice() {
+  const { t, fictionalDataConfirmed, setFictionalDataConfirmed, extractionPending, extractionError } = useSession();
+  return (
+    <div className="space-y-2 text-sm">
+      <p className="text-muted-foreground">{t.fictionalOnly}</p>
+      {!usingMock && (
+        <label className="inline-flex items-start gap-2">
+          <input
+            type="checkbox"
+            className="mt-0.5 size-4"
+            checked={fictionalDataConfirmed}
+            disabled={extractionPending}
+            onChange={(event) => setFictionalDataConfirmed(event.target.checked)}
+          />
+          {t.fictionalConfirmed}
+        </label>
+      )}
+      {extractionPending && (
+        <p role="status" className="flex items-center justify-center gap-2">
+          <Loader2 className="size-4 animate-spin" /> {t.readingBooklet}
+        </p>
+      )}
+      {extractionError && <p role="alert" className="text-danger">{t[`api_${extractionError}`]}</p>}
+    </div>
+  );
 }
 
 export function BookletStart() {
-  const { t, load, payload } = useSession();
+  const { t, load, payload, importBooklet, fictionalDataConfirmed, extractionPending, setExtractionError } = useSession();
   const fileRef = useRef<HTMLInputElement>(null);
   const camRef = useRef<HTMLInputElement>(null);
   const [drag, setDrag] = useState(false);
+  const [loadingSample, setLoadingSample] = useState(false);
+  const busy = extractionPending || loadingSample;
+  const uploadDisabled = busy || !fictionalDataConfirmed || usingMock;
 
-  const onFiles = async (list: FileList | null) => {
-    if (!list?.length) return;
-    const files = Array.from(list).filter((f) => f.type.startsWith("image/"));
-    if (!files.length) return;
-    const pages = await Promise.all(files.map((f, i) => readImage(f, i)));
-    const ctx = payload.session_context;
-    const fromApi = await extract(files, ctx).catch(() => null);
-    const s = fromApi ?? emptySession(ctx.pharmacy_canton);
-    s.booklet_pages = pages.map((p, i) => ({ ...(fromApi?.booklet_pages[i] ?? p), src: p.src ?? "" }));
-    load(s);
+  const onFiles = (list: FileList | null) => {
+    if (!list?.length || busy) return;
+    void importBooklet(Array.from(list));
+  };
+
+  const loadSample = async ({ id, canton, files }: (typeof BOOKLET_SAMPLES)[number]) => {
+    setLoadingSample(true);
+    setExtractionError(null);
+    try {
+      if (usingMock) {
+        const { demoSession } = await import("@/mocks/sampleResponses");
+        load(demoSession(id));
+        return;
+      }
+      const images = await Promise.all(files.map(async (name) => {
+        const response = await fetch(`/booklets/${name}`, { signal: AbortSignal.timeout(10000) });
+        if (!response.ok) throw new Error("Sample image unavailable");
+        return new File([await response.blob()], name, { type: "image/jpeg" });
+      }));
+      await importBooklet(images, false, canton);
+    } catch {
+      setExtractionError("network_error");
+    } finally {
+      setLoadingSample(false);
+    }
+  };
+
+  const startManual = (unknown: boolean) => {
+    const session = emptySession(payload.session_context.pharmacy_canton);
+    session.pharmacist_triage.history_status = unknown ? "unknown_no_booklet" : "partial_booklet";
+    setExtractionError(null);
+    load(session);
   };
 
   return (
     <div
       onDragOver={(e) => {
         e.preventDefault();
-        setDrag(true);
+        if (!uploadDisabled) setDrag(true);
       }}
       onDragLeave={() => setDrag(false)}
       onDrop={(e) => {
@@ -94,33 +121,30 @@ export function BookletStart() {
       </div>
       <div>
         <h2 className="text-lg font-semibold">{t.uploadTitle}</h2>
-        <p className="mt-1 text-sm text-muted-foreground">
-          {t.uploadHint}{" "}
-          <button
-            className="font-medium text-primary underline-offset-2 hover:underline"
-            onClick={() => fileRef.current?.click()}
-          >
-            {t.choose}
-          </button>
-        </p>
+        {!usingMock && <p className="mt-1 text-sm text-muted-foreground">{t.uploadHint}</p>}
       </div>
+      <UploadNotice />
       <div className="flex flex-wrap justify-center gap-2">
-        <Button onClick={() => fileRef.current?.click()}>
-          <Upload /> {t.chooseButton}
-        </Button>
-        <Button variant="outline" onClick={() => camRef.current?.click()}>
-          <Camera /> {t.camera}
-        </Button>
+        {!usingMock && (
+          <>
+            <Button disabled={uploadDisabled} onClick={() => fileRef.current?.click()}>
+              <Upload /> {t.chooseButton}
+            </Button>
+            <Button variant="outline" disabled={uploadDisabled} onClick={() => camRef.current?.click()}>
+              <Camera /> {t.camera}
+            </Button>
+          </>
+        )}
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
-            <Button variant="outline">
-              <BookOpen /> {t.loadDemo}
+            <Button variant="outline" disabled={busy || (!usingMock && !fictionalDataConfirmed)}>
+              <BookOpen /> {usingMock ? t.loadDemo : t.loadSample}
             </Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent>
-            {DEMOS.map((d) => (
-              <DropdownMenuItem key={d.id} onClick={() => load(demoSession(d.id))}>
-                {d.label}
+            {BOOKLET_SAMPLES.map((sample) => (
+              <DropdownMenuItem key={sample.id} onSelect={() => void loadSample(sample)}>
+                {sample.id} · {sample.canton}
               </DropdownMenuItem>
             ))}
           </DropdownMenuContent>
@@ -130,18 +154,16 @@ export function BookletStart() {
         <Button
           variant="ghost"
           size="sm"
-          onClick={() => load(emptySession(payload.session_context.pharmacy_canton))}
+          disabled={busy}
+          onClick={() => startManual(false)}
         >
           <Keyboard /> {t.manual}
         </Button>
         <Button
           variant="ghost"
           size="sm"
-          onClick={() => {
-            const s = emptySession(payload.session_context.pharmacy_canton);
-            s.pharmacist_triage.history_status = "unknown_no_booklet";
-            load(s);
-          }}
+          disabled={busy}
+          onClick={() => startManual(true)}
         >
           <FilePlus2 /> {t.noBooklet}
         </Button>
@@ -149,26 +171,32 @@ export function BookletStart() {
       <input
         ref={fileRef}
         type="file"
-        accept="image/*"
+        accept={IMAGE_TYPES}
         multiple
         hidden
-        onChange={(e) => void onFiles(e.target.files)}
+        onChange={(event) => {
+          onFiles(event.currentTarget.files);
+          event.currentTarget.value = "";
+        }}
       />
       <input
         ref={camRef}
         type="file"
-        accept="image/*"
+        accept={IMAGE_TYPES}
         capture="environment"
         hidden
-        onChange={(e) => void onFiles(e.target.files)}
+        onChange={(event) => {
+          onFiles(event.currentTarget.files);
+          event.currentTarget.value = "";
+        }}
       />
     </div>
   );
 }
 
 export function BookletViewer() {
-  const { t, payload, setPayload, activePage, setActivePage, hoveredId, selectedId, focusIds } =
-    useSession();
+  const { t, payload, activePage, setActivePage, hoveredId, selectedId, focusIds,
+    importBooklet, fictionalDataConfirmed, extractionPending, evaluationPending } = useSession();
   const ref = useRef<ReactZoomPanPinchRef>(null);
   const addRef = useRef<HTMLInputElement>(null);
   const pages = payload.booklet_pages;
@@ -222,11 +250,9 @@ export function BookletViewer() {
     return () => window.clearTimeout(timer);
   }, [selectedId, activePage, boxes]);
 
-  const addPages = async (list: FileList | null) => {
-    if (!list?.length) return;
-    const start = pages.length;
-    const added = await Promise.all(Array.from(list).map((f, i) => readImage(f, start + i)));
-    setPayload((p) => ({ ...p, booklet_pages: [...p.booklet_pages, ...added] }));
+  const uploadDisabled = usingMock || !fictionalDataConfirmed || extractionPending || evaluationPending;
+  const addPages = (list: FileList | null) => {
+    if (list?.length && !uploadDisabled) void importBooklet(Array.from(list), true);
   };
 
   if (!page) {
@@ -234,16 +260,20 @@ export function BookletViewer() {
       <div className="flex h-full min-h-[320px] flex-col items-center justify-center gap-3 rounded-lg border border-dashed bg-card p-6 text-center text-sm text-muted-foreground">
         <Keyboard className="size-6" />
         <p>{t.sidebar_no_booklet}</p>
-        <Button variant="outline" size="sm" onClick={() => addRef.current?.click()}>
+        {!usingMock && <UploadNotice />}
+        <Button variant="outline" size="sm" disabled={uploadDisabled} onClick={() => addRef.current?.click()}>
           <Plus /> {t.addPage}
         </Button>
         <input
           ref={addRef}
           type="file"
-          accept="image/*"
+          accept={IMAGE_TYPES}
           multiple
           hidden
-          onChange={(e) => void addPages(e.target.files)}
+          onChange={(event) => {
+            addPages(event.currentTarget.files);
+            event.currentTarget.value = "";
+          }}
         />
       </div>
     );
@@ -349,6 +379,7 @@ export function BookletViewer() {
         ))}
         <button
           onClick={() => addRef.current?.click()}
+          disabled={uploadDisabled}
           className="grid h-16 w-24 shrink-0 place-items-center rounded-md border-2 border-dashed text-muted-foreground hover:border-primary hover:text-primary"
           aria-label={t.addPage}
         >
@@ -357,12 +388,16 @@ export function BookletViewer() {
         <input
           ref={addRef}
           type="file"
-          accept="image/*"
+          accept={IMAGE_TYPES}
           multiple
           hidden
-          onChange={(e) => void addPages(e.target.files)}
+          onChange={(event) => {
+            addPages(event.currentTarget.files);
+            event.currentTarget.value = "";
+          }}
         />
       </div>
+      {!usingMock && <UploadNotice />}
     </div>
   );
 }
