@@ -24,7 +24,7 @@ const ALIAS_GROUPS: [readonly string[], readonly string[]][] = [
   ],
   [["d", "T", "pa", "IPV", "Hib", "HBV"], ["Infanrix hexa", "DTPa-IPV-Hib-HBV", "DTPa-HBV-IPV/Hib"]],
   [["T"], ["Tetanus", "Tétanos", "Rappel tétanos", "rappel Tétanos"]],
-  [["IPV"], ["Polio", "Poliomyélite", "Poliomyelitis", "IPV", "VPI"]],
+  [["IPV"], ["Polio", "Poliomyélite", "Poliomyelitis", "IPV", "OPV", "VPI", "VPO"]],
   [
     ["FSME"],
     [
@@ -69,7 +69,7 @@ const ALIAS_GROUPS: [readonly string[], readonly string[]][] = [
       "Vaxigrip Tetra",
     ],
   ],
-  [["HZ"], ["Shingrix", "Herpes Zoster", "Herpès zoster", "Gürtelrose", "Zona"]],
+  [["HZ"], ["Shingrix", "Zostavax", "Herpes Zoster", "Herpès zoster", "Gürtelrose", "Zona"]],
   [
     ["PNEUMO"],
     [
@@ -79,7 +79,9 @@ const ALIAS_GROUPS: [readonly string[], readonly string[]][] = [
       "PPSV23",
       "Prevenar",
       "Prevenar 13",
+      "Prevnar 13",
       "Prevenar 20",
+      "Apexxnar",
       "Vaxneuvance",
       "Capvaxive",
       "Pneumokokken",
@@ -144,7 +146,7 @@ const VACCINE_ANTIGENS: Record<VaccineKey, readonly string[]> = {
   herpes_zoster: ["HZ", "HERPES_ZOSTER"],
   dt_dtpa: ["d", "D", "T", "pa", "Pa"],
   pneumococcal: ["PNEUMO", "PNEUMOCOCCAL"],
-  meningococcal: ["MEN_ACWY", "MEN_B", "MENINGOCOCCAL_A", "MENINGOCOCCAL_B"],
+  meningococcal: ["MEN_ACWY", "MEN_B", "MENINGOCOCCAL_A", "MENINGOCOCCAL_B", "MENINGOCOCCAL_C"],
   rsv: ["RSV"],
 };
 
@@ -152,6 +154,26 @@ export function matchesVaccineEntry(row: Pick<VaccinationEntry, "mapped_antigens
   const targets = VACCINE_ANTIGENS[key];
   return row.mapped_antigens.some((antigen) => targets.includes(antigen));
 }
+
+export const SELECTABLE_ANTIGENS = [
+  "d",
+  "T",
+  "pa",
+  "IPV",
+  "FSME",
+  "INFLUENZA",
+  "COVID19",
+  "HZ",
+  "PNEUMO",
+  "MEN_ACWY",
+  "MEN_B",
+  "RSV",
+  "MMR",
+  "Hib",
+  "HAV",
+  "HBV",
+  "HPV",
+] as const;
 
 export function inferAntigensFromLabel(raw: string): string[] | null {
   const key = normalizeKey(raw);

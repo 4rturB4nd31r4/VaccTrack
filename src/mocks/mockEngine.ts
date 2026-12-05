@@ -73,7 +73,7 @@ const ANTIGENS: Record<VaccineKey, readonly string[]> = {
   covid19: ["COVID19"],
   herpes_zoster: ["HZ"],
   pneumococcal: ["PNEUMO"],
-  meningococcal: ["MEN_ACWY", "MEN_B"],
+  meningococcal: ["MEN_ACWY", "MEN_B", "MENINGOCOCCAL_C"],
   rsv: ["RSV"],
 };
 

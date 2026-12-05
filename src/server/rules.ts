@@ -6,7 +6,13 @@ import type {
   EvaluationResponse, FollowUpQuestion, HistoryStatus, Lang, PharmacistTriage, PharmacyPermission,
   TriageBoolField, VaccinationEntry, VaccineAssessment, VaccineKey, VaccineSessionPayload,
 } from "@/types/contract";
-import { assessClinical, matchesVaccine, result, type ClinicalResult } from "./rules-clinical";
+import {
+  assessClinical,
+  isConfirmedExtraRow,
+  matchesVaccine,
+  result,
+  type ClinicalResult,
+} from "./rules-clinical";
 import { makePatientExplainers, say, type Message } from "./rules-copy";
 import {
   APPROVED_LINKS,
@@ -154,7 +160,8 @@ export function evaluateSession(
       .map((row) => [`${row.date_parsed}|${[...row.mapped_antigens].sort().join(",")}`, row]),
     ).values()];
     const unconfirmed = birth !== null && rows.some((row) =>
-      (matchesVaccine(row, key) && !confirmedDose(row, birth, ref)) || row.mapped_antigens.length === 0);
+      (matchesVaccine(row, key) && !confirmedDose(row, birth, ref)) ||
+      (row.mapped_antigens.length === 0 && !isConfirmedExtraRow(row)));
     // A selected/full booklet with no recorded FSME doses is still a valid negative
     // history for the age/risk rule; DTP remains history-dependent.
     const vaccineHistoryIncomplete = incompleteHistory &&

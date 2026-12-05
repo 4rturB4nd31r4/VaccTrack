@@ -139,6 +139,7 @@ export function emptyTriage(): PharmacistTriage {
     has_medical_prescription: false,
     lives_or_visits_fsme_risk_area: null,
     close_contact_infant_under_6m: null,
+    has_confirmed_covid19_infection_last_six_months: null,
   };
 }
 

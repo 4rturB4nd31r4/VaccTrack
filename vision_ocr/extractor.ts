@@ -3,6 +3,8 @@ import { createHash } from "node:crypto";
 import { posix } from "node:path";
 import { z } from "zod";
 
+import { applyDateInferenceConfidence, isTwoDigitYearRaw, parseRawDate } from "../src/lib/dates";
+import { REFERENCE_DATE } from "../src/lib/session";
 import { HttpVisionEngine, VisionExtractionError, type VisionEngine } from "./engine";
 import { normalizeVaccine } from "./normalizer";
 import {
@@ -142,6 +144,18 @@ function extractDose(raw: VisionDose, id: string): [ExtractedDose, string[]] {
 function extractPatient(raw: VisionPatientHeader): [PatientHeader, string[]] {
   const warnings: string[] = [];
   let [, birthDate] = parseDate(raw.birth_date_raw);
+  let birthDateConfidence = raw.birth_date_confidence;
+  const rawBirth = raw.birth_date_raw?.trim() ?? "";
+  if (birthDate === null && isTwoDigitYearRaw(rawBirth) && /^\d{1,2}\.\d{1,2}\.\d{2}$/.test(rawBirth)) {
+    const inferred = parseRawDate(rawBirth, { referenceDate: REFERENCE_DATE });
+    if (inferred.date_parsed) {
+      birthDate = inferred.date_parsed;
+      if (birthDateConfidence !== null) {
+        birthDateConfidence = applyDateInferenceConfidence(birthDateConfidence, inferred);
+      }
+      warnings.push("Ano da data de nascimento com 2 dígitos inferido; confirme na caderneta.");
+    }
+  }
   if (birthDate === null) warnings.push("Data de nascimento ausente, incompleta ou ilegível.");
   if (raw.birth_date_confidence === null || raw.birth_date_confidence < MIN_CONFIDENCE) {
     birthDate = null;
@@ -157,7 +171,7 @@ function extractPatient(raw: VisionPatientHeader): [PatientHeader, string[]] {
 
   return [{
     birth_date: birthDate,
-    birth_date_confidence: raw.birth_date_confidence,
+    birth_date_confidence: birthDateConfidence,
     inferred_canton_from_zip: canton,
     allergies: raw.allergies,
     remarks: raw.remarks,

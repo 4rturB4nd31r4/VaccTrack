@@ -12,9 +12,38 @@ const ANTIGENS: Record<VaccineKey, string[]> = {
   herpes_zoster: ["HZ", "HERPES_ZOSTER"],
   dt_dtpa: ["d", "D", "T", "pa", "Pa"],
   pneumococcal: ["PNEUMO", "PNEUMOCOCCAL"],
-  meningococcal: ["MEN_ACWY", "MEN_B", "MENINGOCOCCAL_A", "MENINGOCOCCAL_B"],
+  meningococcal: ["MEN_ACWY", "MEN_B", "MENINGOCOCCAL_A", "MENINGOCOCCAL_B", "MENINGOCOCCAL_C"],
   rsv: ["RSV"],
 };
+
+export const UNCERTAIN_NOTE_PATTERN =
+  /[?…]|\.\.\.|\[(?:illegible|unclear|illisible|unleserlich)\]|(?<![\p{L}\p{N}_])(?:lt\.?\s*pat(?:ient(?:in)?)?|laut\s+pat(?:ient(?:in)?)?|gem[aä]ss\s+pat(?:ient(?:in)?)?|(?:selon|d[’']apr[èe]s)\s+(?:(?:le|la)\s+)?patiente?|rapport[ée]e?|patient[- ]reported|recopi[ée]e?|abgeschrieben|übertragen|check|unreadable|illegible|unclear|smudged|illisible|unleserlich|react(?:ion)?|anaphyla\w*|allerg\w*|contraind\w*|abklär\w*|clarif\w*|prüf\w*|vérif\w*|verif\w*|specialist|follow-?up)(?![\p{L}\p{N}_])/iu;
+
+const NEGATIVE_PATIENT_NOTE =
+  /^(?:keine(?:\s+(?:bekannt(?:e[n]?)?|allergien?|bemerkungen?))?|nein|no(?:\s+(?:known\s+)?(?:allerg(?:y|ies)|remarks?))?|none|nothing|nil|n\/a|na|aucune?(?:\s+(?:allergie|remarque)s?)?|néant|neant|ras|r\.a\.s\.|rien\s+[àa]\s+signaler|nessun[ao]?(?:\s+(?:allergia|osservazione))?|niente|nulla|[-—/0]+)[.!]*$/iu;
+
+export function hasUncertainText(text: string | null | undefined): boolean {
+  return Boolean(text && UNCERTAIN_NOTE_PATTERN.test(text));
+}
+
+export function isNegativePatientNote(text: string | null | undefined): boolean {
+  const trimmed = text?.trim();
+  return Boolean(trimmed && NEGATIVE_PATIENT_NOTE.test(trimmed));
+}
+
+/** True when an unmapped row has been reviewed and confirmed as a readable extra (non-evaluated) vaccine. */
+export function isConfirmedExtraRow(row: VaccinationEntry): boolean {
+  return row.mapped_antigens.length === 0 &&
+    row.verified_by_pharmacist &&
+    row.read_status !== "unverifiable" &&
+    Boolean(row.vaccine_raw.trim()) &&
+    !hasUncertainText(row.vaccine_raw);
+}
+
+/** True when a row's clinical notes still require pharmacist clarification. */
+export function rowHasUncertainNotes(row: VaccinationEntry): boolean {
+  return Boolean(row.notes?.trim()) && (!row.verified_by_pharmacist || hasUncertainText(row.notes));
+}
 
 export function matchesVaccine(row: VaccinationEntry, key: VaccineKey): boolean {
   return row.mapped_antigens.some((antigen) => ANTIGENS[key].includes(antigen));
@@ -124,9 +153,20 @@ function dt(c: ClinicalInput): ClinicalResult {
     });
   }
   const hasPrimaryIntervals = (dates: string[]) => {
-    const [first, second, third] = dates as [string, string, string, ...string[]];
+    const [first, second, third, fourth] = dates as [string, string, string, string?, ...string[]];
     const firstInterval = first >= addMonths(birth, 6) && first < addMonths(birth, 12) ? 1 : 2;
-    return second >= addMonths(first, firstInterval) && third >= addMonths(first, 8);
+    if (second >= addMonths(first, firstInterval) && third >= addMonths(first, 8)) {
+      return true;
+    }
+    // Historic Swiss 3+1 infant schedule (2/4/6/12m or accelerated 2/3/4/12m):
+    // 3 primary infant doses spaced >= 28 days apart, then a 4th dose >= 8 months after dose 1 and >= 5 months after dose 3.
+    if (fourth && first < addMonths(birth, 12)) {
+      return daysBetween(first, second) >= 28 &&
+        daysBetween(second, third) >= 28 &&
+        fourth >= addMonths(first, 8) &&
+        fourth >= addMonths(third, 5);
+    }
+    return false;
   };
   if (!hasPrimaryIntervals(d) || !hasPrimaryIntervals(t)) {
     return result(lang, "unverifiable", "formulation", { checkProduct: true });
@@ -320,10 +360,13 @@ function pneumococcal(c: ClinicalInput): ClinicalResult {
     valence: pcvValence(dose.vaccine_raw),
     ppv: /\b(?:pneumovax|ppv\s*23|ppsv\s*23)\b/i.test(dose.vaccine_raw),
   }));
-  if (classified.some((dose) => (dose.valence === 20 || dose.valence === 21) && ageOn(c.birth, dose.date) >= 65)) {
+  if (classified.some((dose) => (dose.valence === 20 || dose.valence === 21) && ageOn(c.birth, dose.date) >= 18)) {
     return result(lang, "up_to_date", "complete");
   }
-  if (classified.some((dose) => (!dose.valence && !dose.ppv) || dose.valence === 20 || dose.valence === 21)) {
+  if (classified.some((dose) => dose.valence === 20 || dose.valence === 21)) {
+    return result(lang, "information_missing", "treatment", { doctor: true });
+  }
+  if (classified.some((dose) => !dose.valence && !dose.ppv)) {
     return result(lang, "information_missing", "formulation", { checkProduct: true });
   }
   const last = classified.at(-1);
@@ -357,19 +400,24 @@ function meningococcal(c: ClinicalInput): ClinicalResult {
   // The childhood and adolescent schedules are separate (Impfplan §2.1).
   const adolescent = doses.filter((dose) => ageOn(c.birth, dose.date_parsed) >= 11);
   const acwy = adolescent.some((dose) =>
-    dose.mapped_antigens.includes("MEN_ACWY") || dose.mapped_antigens.includes("MENINGOCOCCAL_A"));
+    dose.mapped_antigens.includes("MEN_ACWY") ||
+    dose.mapped_antigens.includes("MENINGOCOCCAL_A") ||
+    dose.mapped_antigens.includes("MENINGOCOCCAL_C"));
   const menB = adolescent.filter((dose) =>
     dose.mapped_antigens.includes("MEN_B") || dose.mapped_antigens.includes("MENINGOCOCCAL_B"));
-  if (menB.some((dose) => !/\bbexsero\b/i.test(dose.vaccine_raw))) {
+  const hasBexsero = menB.some((dose) => /\bbexsero\b/i.test(dose.vaccine_raw));
+  const hasTrumenba = menB.some((dose) => /\btrumenba\b/i.test(dose.vaccine_raw));
+  if (menB.some((dose) => !/\b(?:bexsero|trumenba)\b/i.test(dose.vaccine_raw)) || (hasBexsero && hasTrumenba)) {
     return result(lang, "information_missing", "formulation", { checkProduct: true });
   }
+  const menBIntervalMonths = hasTrumenba ? 6 : 1;
   const firstB = menB[0]?.date_parsed;
-  const secondB = firstB ? addMonths(firstB, 1) : null;
+  const secondB = firstB ? addMonths(firstB, menBIntervalMonths) : null;
   const completeB = secondB && menB.some((dose) => dose.date_parsed >= secondB);
   if (acwy && completeB) return result(lang, "up_to_date", "complete");
   if (acwy && secondB) return scheduled(c, secondB, "catch_up_needed", [
     ["lastDose", formatSwissDate(firstB)],
-    ["interval", say(lang, "durationMonths", { n: 1 })],
+    ["interval", say(lang, "durationMonths", { n: menBIntervalMonths })],
   ]);
   return result(lang, "catch_up_needed", "incomplete");
 }

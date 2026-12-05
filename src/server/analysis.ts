@@ -7,7 +7,13 @@ import { analysisId, type AnalysisPermission, type AnalysisResponse, type Analys
 import { CORE_VACCINES, type Citation, type Lang, type VaccineKey, type VaccineSessionPayload } from "@/types/contract";
 import { loadEvaluationEvidence, type EvaluationEvidence } from "./evidence-pack";
 import { evaluateSession } from "./rules";
-import { matchesVaccine } from "./rules-clinical";
+import {
+  hasUncertainText,
+  isConfirmedExtraRow,
+  isNegativePatientNote,
+  matchesVaccine,
+  rowHasUncertainNotes,
+} from "./rules-clinical";
 import { say } from "./rules-copy";
 import { APPROVED_RULE_SOURCES } from "./rules-manifest";
 
@@ -120,7 +126,10 @@ export function computeAnalysis(session: VaccineSessionPayload): AnalysisRespons
   const triage = input.pharmacist_triage;
   const historyMissing = isHistoryIncomplete(input);
   const patientNoteUncertain = [input.patient_extracted.allergies, input.patient_extracted.remarks].some((field) =>
-    field.read_status === "unverifiable" || Boolean(field.value?.trim()),
+    field.read_status === "unverifiable" ||
+    (Boolean(field.value?.trim()) &&
+      !isNegativePatientNote(field.value) &&
+      (!field.verified_by_pharmacist || hasUncertainText(field.value))),
   );
   const vaccines = calculated.vaccine_assessments.map((assessment): AnalysisVaccine => {
     const key = assessment.vaccine_key;
@@ -130,8 +139,10 @@ export function computeAnalysis(session: VaccineSessionPayload): AnalysisRespons
     let sources: AnalysisVaccine["sources"] = [];
     let missingSource = false;
     try { sources = sourcesFor(assessment.citations, evidence!, key); } catch { missingSource = true; }
-    const related = input.vaccinations_extracted.filter((row) => matchesVaccine(row, key) || row.mapped_antigens.length === 0);
-    const noteUncertain = patientNoteUncertain || related.some((row) => Boolean(row.notes?.trim()));
+    const related = input.vaccinations_extracted.filter(
+      (row) => matchesVaccine(row, key) || (row.mapped_antigens.length === 0 && !isConfirmedExtraRow(row)),
+    );
+    const noteUncertain = patientNoteUncertain || related.some(rowHasUncertainNotes);
     const uncertainDose = related.some((row) => !row.date_parsed || row.date_precision !== "full" ||
       (birth !== null && row.date_parsed < birth) || row.date_parsed > input.session_context.reference_date);
     const conflictingTriage = triage.has_chronic_condition === false && triage.risk_conditions.length > 0;

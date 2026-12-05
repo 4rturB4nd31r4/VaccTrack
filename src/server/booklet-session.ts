@@ -40,6 +40,21 @@ function areaOnPage(area: VisionRegion | null | undefined, page_index: number): 
   return { ...area, page_index, width: Math.min(area.width, 1 - area.x), height: Math.min(area.height, 1 - area.y) };
 }
 
+function parseMonthYearParts(raw: string): { year: string; month: string } | null {
+  const trimmed = raw.trim();
+  const mmyyyy = /^(\d{1,2})\s*[./-]\s*([1-9]\d{3})$/.exec(trimmed);
+  if (mmyyyy) {
+    const mo = Number(mmyyyy[1]);
+    if (mo >= 1 && mo <= 12) return { month: String(mo).padStart(2, "0"), year: mmyyyy[2]! };
+  }
+  const yyyymm = /^([1-9]\d{3})\s*[./-]\s*(\d{1,2})$/.exec(trimmed);
+  if (yyyymm) {
+    const mo = Number(yyyymm[2]);
+    if (mo >= 1 && mo <= 12) return { month: String(mo).padStart(2, "0"), year: yyyymm[1]! };
+  }
+  return null;
+}
+
 function wireDose(
   dose: ExtractedDose,
   index: number,
@@ -53,13 +68,13 @@ function wireDose(
       ? parseRawDate(rawDate, { birthIso, referenceDate: REFERENCE_DATE })
       : null;
 
-  const dateParts = rawDate.match(/\d+/g) ?? [];
-  const year = dateParts.find((part) => part.length === 4) ?? "";
-  const month = dateParts.find((part) => part.length < 3) ?? "";
+  const monthYear = dose.date_precision === "month_year" ? parseMonthYearParts(rawDate) : null;
+  const year = monthYear?.year ?? (/^([1-9]\d{3})$/.exec(rawDate.trim())?.[1] ?? "");
+  const month = monthYear?.month ?? "";
   const afterReference = dose.date_parsed
     ? dose.date_parsed > REFERENCE_DATE
     : !!year && (year > REFERENCE_DATE.slice(0, 4) || (
-      dose.date_precision === "month_year" && year + "-" + month.padStart(2, "0") > REFERENCE_DATE.slice(0, 7)
+      dose.date_precision === "month_year" && !!month && year + "-" + month > REFERENCE_DATE.slice(0, 7)
     ));
 
   const datePrecision = inferred?.year_inferred
@@ -144,6 +159,50 @@ function patientField(
   };
 }
 
+function mergeHeaderTextField(
+  anchorId: string,
+  headers: { patient: NonNullable<BookletExtractionResult["patient"]>; index: number }[],
+  pick: (patient: NonNullable<BookletExtractionResult["patient"]>) => {
+    text: string;
+    region: VisionRegion | null | undefined;
+  },
+  chosen: { patient: NonNullable<BookletExtractionResult["patient"]>; index: number },
+): ExtractedField {
+  const entries = headers
+    .map(({ patient, index }) => {
+      const { text, region } = pick(patient);
+      const rawConfidence = patient.birth_date_confidence ?? 0;
+      const confidence = rawConfidence > 0
+        ? (patient.needs_review ? Math.min(rawConfidence, 0.79) : rawConfidence)
+        : (patient.needs_review ? 0.7 : 1);
+      return {
+        text: text.trim(),
+        region: areaOnPage(region, index),
+        needsReview: patient.needs_review,
+        confidence,
+      };
+    })
+    .filter((entry) => entry.text.length > 0);
+  const uniqueTexts = [...new Set(entries.map((entry) => entry.text))];
+  const value = uniqueTexts.join("\n") || null;
+  const fallbackConfidence = chosen.patient.birth_date_confidence && chosen.patient.birth_date_confidence > 0
+    ? (chosen.patient.needs_review ? Math.min(chosen.patient.birth_date_confidence, 0.79) : chosen.patient.birth_date_confidence)
+    : (chosen.patient.needs_review ? 0.7 : 1);
+  if (entries.length === 0) {
+    return patientField(
+      anchorId,
+      null,
+      fallbackConfidence,
+      chosen.patient.needs_review,
+      areaOnPage(pick(chosen.patient).region, chosen.index),
+    );
+  }
+  const confidence = Math.min(...entries.map((entry) => entry.confidence));
+  const needsReview = entries.some((entry) => entry.needsReview) || uniqueTexts.length > 1;
+  const region = uniqueTexts.length === 1 ? (entries[0]?.region ?? null) : null;
+  return patientField(anchorId, value, confidence, needsReview, region);
+}
+
 export function buildBookletSession(
   pages: VaccineSessionPayload["booklet_pages"],
   transcriptions: BookletExtractionResult[],
@@ -168,6 +227,8 @@ export function buildBookletSession(
   if (chosen) {
     const { patient, index } = chosen;
     const birthConfidence = patient.birth_date_confidence ?? 0;
+    const cantonHeader = (patient.inferred_canton_from_zip ? chosen : null)
+      ?? headers.find((entry) => Boolean(entry.patient.inferred_canton_from_zip));
     session.patient_extracted = {
       birth_date: patientField(
         "patient_birth_date",
@@ -176,23 +237,21 @@ export function buildBookletSession(
         missingBirth || birthConfidence < 0.85 || patient.needs_review,
         areaOnPage(patient.birth_date_region, index),
       ),
-      inferred_canton_from_zip: patient.inferred_canton_from_zip,
-      inferred_canton_region: patient.inferred_canton_from_zip
-        ? areaOnPage(patient.postal_code_region, index)
+      inferred_canton_from_zip: cantonHeader?.patient.inferred_canton_from_zip ?? null,
+      inferred_canton_region: cantonHeader?.patient.inferred_canton_from_zip
+        ? areaOnPage(cantonHeader.patient.postal_code_region, cantonHeader.index)
         : null,
-      allergies: patientField(
+      allergies: mergeHeaderTextField(
         "patient_allergies",
-        patient.allergies.join(", ") || null,
-        0,
-        patient.needs_review,
-        areaOnPage(patient.allergies_region, index),
+        headers,
+        (header) => ({ text: header.allergies.map((item) => item.trim()).filter(Boolean).join(", "), region: header.allergies_region }),
+        chosen,
       ),
-      remarks: patientField(
+      remarks: mergeHeaderTextField(
         "patient_remarks",
-        patient.remarks,
-        0,
-        patient.needs_review,
-        areaOnPage(patient.remarks_region, index),
+        headers,
+        (header) => ({ text: header.remarks ?? "", region: header.remarks_region }),
+        chosen,
       ),
     };
   }
