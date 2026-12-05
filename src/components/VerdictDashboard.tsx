@@ -209,7 +209,7 @@ function Card({ a }: { a: VaccineAssessment }) {
 }
 
 export function VerdictDashboard() {
-  const { t, evaluation, setView, payload, setPayload, setFocusIds, runEvaluation } = useSession();
+  const { t, evaluation, setView, payload, setPayload, setFocusIds, runEvaluation, isMockSession } = useSession();
   if (!evaluation) return null;
   return (
     <section className="space-y-4">
@@ -237,7 +237,7 @@ export function VerdictDashboard() {
           </Button>
         </div>
       </div>
-      {usingMock && (
+      {(usingMock || isMockSession) && (
         <p className="rounded-md bg-info-soft px-3 py-2 text-xs text-info">{t.mockNote}</p>
       )}
       {evaluation.pending_follow_up_questions.length > 0 && (

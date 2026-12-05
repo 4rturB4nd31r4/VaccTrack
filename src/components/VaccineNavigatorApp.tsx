@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { SessionProvider, useSession } from "@/state/useSessionStore";
 import { AppHeader } from "@/components/AppHeader";
+import { AppFooter } from "@/components/AppFooter";
 import { BookletStart, BookletViewer } from "@/components/BookletViewer";
 import { ExtractionTable, PatientPanel } from "@/components/ExtractionTable";
 import { TriagePanel } from "@/components/TriagePanel";
@@ -59,11 +60,12 @@ export function VaccineNavigatorApp() {
   return (
     <SessionProvider>
       <TooltipProvider delayDuration={200}>
-        <div className="min-h-screen bg-background">
+        <div className="flex min-h-screen flex-col bg-background">
           <AppHeader />
-          <main className="mx-auto max-w-[1600px] p-4">
+          <main className="mx-auto w-full max-w-[1600px] flex-1 p-4">
             <Workspace />
           </main>
+          <AppFooter />
         </div>
       </TooltipProvider>
     </SessionProvider>

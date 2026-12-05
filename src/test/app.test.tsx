@@ -56,11 +56,48 @@ describe("VaccineNavigatorApp UI flow", () => {
   });
   afterEach(() => vi.unstubAllGlobals());
 
-  it("renders the start screen with reference date 05.12.2026 and language switcher", () => {
+  it("renders the start screen with reference date 05.12.2026, Team Amazon.ia footer, and no OpenAI mention", () => {
     render(<VaccineNavigatorApp />);
     expect(screen.getByText("Impf-Navigator")).toBeInTheDocument();
     expect(screen.getByText("05.12.2026")).toBeInTheDocument();
     expect(screen.getByText("Impfausweis hinzufügen")).toBeInTheDocument();
+    expect(screen.getByText(/© 2026 Team Amazon\.ia/)).toBeInTheDocument();
+    expect(screen.getByText(/Artur, Henrique, PLL/)).toBeInTheDocument();
+    expect(screen.queryByText(/openai/i)).not.toBeInTheDocument();
+  });
+
+  it("loads a sample booklet locally with mock data without calling any backend API", async () => {
+    const fetcher = vi.fn(() => {
+      throw new Error("Backend should not be called in sample mock mode");
+    });
+    vi.stubGlobal("fetch", fetcher);
+
+    const copy = DICTS.de;
+    render(<VaccineNavigatorApp />);
+
+    // Sample button is enabled immediately without checking upload consent
+    const sampleBtn = screen.getByRole("button", { name: copy.loadSample });
+    expect(sampleBtn).toBeEnabled();
+    fireEvent.keyDown(sampleBtn, { key: "ArrowDown" });
+
+    const b2Item = await screen.findByRole("menuitem", { name: "B2 · NE" });
+    fireEvent.click(b2Item);
+
+    // Loaded B2 mock rows locally
+    expect(await screen.findByDisplayValue("Td-pur")).toBeInTheDocument();
+    for (const btn of screen.getAllByRole("button", { name: copy.confirm })) {
+      fireEvent.click(btn);
+    }
+
+    // Evaluate locally with mockEngine (zero fetch calls)
+    fireEvent.click(screen.getByRole("button", { name: copy.evaluate }));
+    expect(await screen.findByText("67")).toBeInTheDocument();
+    expect(screen.getByText(copy.mockNote)).toBeInTheDocument();
+
+    // Switch to Patient Mode locally
+    fireEvent.click(screen.getByRole("button", { name: copy.showPatient }));
+    expect(await screen.findByRole("heading", { level: 1 })).toHaveTextContent(/Impfstatus/);
+    expect(fetcher).not.toHaveBeenCalled();
   });
 
   it("loads B3 allergies field, evaluates B3, updates follow-up without stale state, and opens Patient Mode", async () => {

@@ -97,9 +97,10 @@ export async function extract(
 export async function evaluate(
   session: VaccineSessionPayload,
   signal?: AbortSignal,
+  forceMock = false,
 ): Promise<EvaluationResponse> {
   const wire = toWirePayload(session);
-  if (usingMock) {
+  if (usingMock || forceMock) {
     const { mockEvaluate } = await import("@/mocks/mockEngine");
     return mockEvaluate(wire);
   }

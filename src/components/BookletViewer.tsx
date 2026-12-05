@@ -70,23 +70,13 @@ export function BookletStart() {
     void importBooklet(Array.from(list));
   };
 
-  const loadSample = async ({ id, canton, files }: (typeof BOOKLET_SAMPLES)[number]) => {
+  const loadSample = async ({ id }: (typeof BOOKLET_SAMPLES)[number]) => {
     setLoadingSample(true);
     setExtractionError(null);
     try {
-      if (usingMock) {
-        const { demoSession } = await import("@/mocks/sampleResponses");
-        load(demoSession(id));
-        return;
-      }
-      const images = await Promise.all(files.map(async (name) => {
-        const response = await fetch(`/booklets/${name}`, { signal: AbortSignal.timeout(10000) });
-        if (!response.ok) throw new Error("Sample image unavailable");
-        return new File([await response.blob()], name, { type: "image/jpeg" });
-      }));
-      await importBooklet(images, false, canton);
-    } catch {
-      setExtractionError("network_error");
+      // Temporary UI/UX test flow: load local mock data without calling any backend API.
+      const { demoSession } = await import("@/mocks/sampleResponses");
+      load(demoSession(id), { mock: true });
     } finally {
       setLoadingSample(false);
     }
@@ -137,7 +127,7 @@ export function BookletStart() {
         )}
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
-            <Button variant="outline" disabled={busy || (!usingMock && !fictionalDataConfirmed)}>
+            <Button variant="outline" disabled={busy}>
               <BookOpen /> {usingMock ? t.loadDemo : t.loadSample}
             </Button>
           </DropdownMenuTrigger>
@@ -196,7 +186,7 @@ export function BookletStart() {
 
 export function BookletViewer() {
   const { t, payload, activePage, setActivePage, hoveredId, selectedId, focusIds,
-    importBooklet, fictionalDataConfirmed, extractionPending, evaluationPending } = useSession();
+    importBooklet, fictionalDataConfirmed, extractionPending, evaluationPending, isMockSession } = useSession();
   const ref = useRef<ReactZoomPanPinchRef>(null);
   const addRef = useRef<HTMLInputElement>(null);
   const pages = payload.booklet_pages;
@@ -250,7 +240,7 @@ export function BookletViewer() {
     return () => window.clearTimeout(timer);
   }, [selectedId, activePage, boxes]);
 
-  const uploadDisabled = usingMock || !fictionalDataConfirmed || extractionPending || evaluationPending;
+  const uploadDisabled = usingMock || isMockSession || !fictionalDataConfirmed || extractionPending || evaluationPending;
   const addPages = (list: FileList | null) => {
     if (list?.length && !uploadDisabled) void importBooklet(Array.from(list), true);
   };
@@ -260,7 +250,7 @@ export function BookletViewer() {
       <div className="flex h-full min-h-[320px] flex-col items-center justify-center gap-3 rounded-lg border border-dashed bg-card p-6 text-center text-sm text-muted-foreground">
         <Keyboard className="size-6" />
         <p>{t.sidebar_no_booklet}</p>
-        {!usingMock && <UploadNotice />}
+        {!usingMock && !isMockSession && <UploadNotice />}
         <Button variant="outline" size="sm" disabled={uploadDisabled} onClick={() => addRef.current?.click()}>
           <Plus /> {t.addPage}
         </Button>
@@ -397,7 +387,7 @@ export function BookletViewer() {
           }}
         />
       </div>
-      {!usingMock && <UploadNotice />}
+      {!usingMock && !isMockSession && <UploadNotice />}
     </div>
   );
 }
