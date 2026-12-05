@@ -53,11 +53,13 @@ describe("VaccineNavigatorApp UI flow", () => {
   });
   afterEach(() => vi.unstubAllGlobals());
 
-  it("renders the start screen with reference date 05.12.2026, Team Amazon.ia footer, and no OpenAI mention", () => {
+  it("renders the start screen with reference date 05.12.2026, single manual-entry button, Team Amazon.ia footer, and no OpenAI mention", () => {
     render(<VaccineNavigatorApp />);
     expect(screen.getByText("Impf-Navigator")).toBeInTheDocument();
     expect(screen.getByText("05.12.2026")).toBeInTheDocument();
     expect(screen.getByText("Impfausweis hinzufügen")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: DICTS.de.manual })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Kein Ausweis/i })).not.toBeInTheDocument();
     expect(screen.getByText(/© 2026 Team Amazon\.ia/)).toBeInTheDocument();
     expect(screen.getByText(DICTS.de.footerAuthors)).toBeInTheDocument();
     expect(screen.queryByText(/openai/i)).not.toBeInTheDocument();

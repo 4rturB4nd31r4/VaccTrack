@@ -6,7 +6,7 @@ import {
   TransformWrapper,
   type ReactZoomPanPinchRef,
 } from "react-zoom-pan-pinch";
-import { BookOpen, Camera, FilePlus2, Keyboard, Loader2, Maximize2, Minus, Plus, Upload } from "lucide-react";
+import { BookOpen, Camera, Keyboard, Loader2, Maximize2, Minus, Plus, Upload } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -15,7 +15,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { useSession } from "@/state/useSessionStore";
-import { CANTON_ANCHOR_ID, createManualRow, emptySession } from "@/lib/session";
+import { CANTON_ANCHOR_ID, emptySession } from "@/lib/session";
 import { BOOKLET_SAMPLES } from "@/lib/bookletSamples";
 import { matchesVaccineEntry } from "@/lib/vaccineMap";
 import { vaccineKey } from "@/types/analysis";
@@ -116,11 +116,9 @@ export function BookletStart() {
     }
   };
 
-  const startManual = (unknown: boolean) => {
-    const session = emptySession(payload.session_context.pharmacy_canton);
-    if (!unknown) session.vaccinations_extracted = [createManualRow()];
+  const startManual = () => {
     setExtractionError(null);
-    load(session);
+    load(emptySession(payload.session_context.pharmacy_canton));
   };
 
   return (
@@ -179,17 +177,9 @@ export function BookletStart() {
           variant="ghost"
           size="sm"
           disabled={busy}
-          onClick={() => startManual(false)}
+          onClick={startManual}
         >
           <Keyboard /> {t.manual}
-        </Button>
-        <Button
-          variant="ghost"
-          size="sm"
-          disabled={busy}
-          onClick={() => startManual(true)}
-        >
-          <FilePlus2 /> {t.noBooklet}
         </Button>
       </div>
       <input
