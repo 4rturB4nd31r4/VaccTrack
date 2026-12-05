@@ -15,5 +15,5 @@ export const analysisResponseSchema = z.strictObject({
     calculation: z.strictObject({ available: z.boolean(), steps: z.array(z.string()) }),
     sources: z.array(z.strictObject({ document: z.string(), version_date: z.string(), passage: z.string() })),
     patient_explainer: z.string(),
-  })).min(6).max(8),
+  })).min(1).max(8),
 }) satisfies z.ZodType<AnalysisResponse>;

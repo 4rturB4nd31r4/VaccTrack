@@ -7,6 +7,6 @@ export const modelEvaluationSchema = z.strictObject({
     action_summary: z.string().min(1).max(12000),
     calculation: z.strictObject({ steps: z.array(z.string().min(1).max(4000)).max(30) }),
     patient_explainer: z.string().min(1).max(14000),
-  })).min(6).max(8),
+  })).min(1).max(8),
 });
 export type ModelEvaluation = z.infer<typeof modelEvaluationSchema>;

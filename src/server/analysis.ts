@@ -3,8 +3,8 @@ import { analysisPermissionLabel, analysisText } from "@/lib/analysis-copy";
 import { VACCINE_NAMES } from "@/lib/i18n";
 import { isHistoryIncomplete } from "@/lib/review";
 import type { CantonRule } from "@/lib/cantons";
-import { REQUIRED_VACCINES, analysisId, type AnalysisPermission, type AnalysisResponse, type AnalysisVaccine } from "@/types/analysis";
-import type { Citation, Lang, VaccineKey, VaccineSessionPayload } from "@/types/contract";
+import { analysisId, type AnalysisPermission, type AnalysisResponse, type AnalysisVaccine } from "@/types/analysis";
+import { CORE_VACCINES, type Citation, type Lang, type VaccineKey, type VaccineSessionPayload } from "@/types/contract";
 import { loadEvaluationEvidence, type EvaluationEvidence } from "./evidence-pack";
 import { evaluateSession } from "./rules";
 import { matchesVaccine } from "./rules-clinical";
@@ -12,8 +12,10 @@ import { say } from "./rules-copy";
 import { APPROVED_RULE_SOURCES } from "./rules-manifest";
 
 export function analysisVaccines(session: VaccineSessionPayload): VaccineKey[] {
-  return [...REQUIRED_VACCINES, ...(["meningococcal", "rsv"] as const)
-    .filter((key) => session.session_context.requested_vaccines.includes(key))];
+  const selected = CORE_VACCINES.filter((key) =>
+    session.session_context.requested_vaccines.includes(key),
+  );
+  return selected.length > 0 ? selected : [...CORE_VACCINES];
 }
 
 /** Locate an original excerpt without substituting punctuation or translating the rule. */

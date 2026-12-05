@@ -154,6 +154,83 @@ describe("native booklet API", () => {
     expect(provider).not.toHaveBeenCalled();
   });
 
+  it("infers two-digit booklet years to dd.mm.yyyy with birth-date context, caps confidence, and requires review", async () => {
+    installVisionFixture(localVision, "16.6.92", "14.03.1992");
+    const withBirth = await extract(await upload(true, false));
+    expect(withBirth.status).toBe(200);
+    const sessionWithBirth = await withBirth.json() as VaccineSessionPayload;
+    expect(sessionWithBirth.vaccinations_extracted[0]).toMatchObject({
+      date_raw: "16.06.1992",
+      date_inferred_from: "16.6.92",
+      date_parsed: "1992-06-16",
+      date_year: 1992,
+      date_month: 6,
+      date_precision: "full",
+      confidence: 0.74,
+      ocr_confidence: 0.74,
+      read_status: "needs_review",
+      needs_review: true,
+      verified_by_pharmacist: false,
+    });
+
+    // Without birth date, high OCR confidence on 3.4.15 is normalized to 03.04.2015 and capped to 0.75
+    vi.stubEnv("VISION_OCR_API_URL", localVision);
+    vi.stubEnv("VISION_OCR_MODEL", "test-model");
+    vi.stubEnv("VISION_OCR_API_KEY", "");
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json({
+      choices: [{
+        finish_reason: "stop",
+        message: {
+          content: JSON.stringify({
+            image_needs_review: false,
+            patient: {
+              birth_date_raw: null,
+              birth_date_confidence: 0,
+              postal_code: "8003",
+              allergies: [],
+              remarks: null,
+              needs_review: true,
+              birth_date_region: region,
+            },
+            doses: [{
+              page_section: "FSME",
+              date_raw: "3.4.15",
+              vaccine_raw: "FSME-Immun",
+              lot_number: null,
+              has_official_stamp: true,
+              notes: null,
+              confidence: 0.96,
+              needs_review: false,
+              uncertain_fields: [],
+              region,
+            }],
+          }),
+        },
+      }],
+    })));
+    const withoutBirth = await extract(await upload(true, false));
+    expect(withoutBirth.status).toBe(200);
+    const sessionWithoutBirth = await withoutBirth.json() as VaccineSessionPayload;
+    expect(sessionWithoutBirth.vaccinations_extracted[0]).toMatchObject({
+      date_raw: "03.04.2015",
+      date_inferred_from: "3.4.15",
+      date_parsed: "2015-04-03",
+      date_precision: "full",
+      confidence: 0.75,
+      ocr_confidence: 0.96,
+      read_status: "needs_review",
+      needs_review: true,
+    });
+
+    // Evaluating only a single user-selected vaccine returns HTTP 200 with only that vaccine
+    sessionWithBirth.vaccinations_extracted[0]!.verified_by_pharmacist = true;
+    sessionWithBirth.session_context.requested_vaccines = ["herpes_zoster"];
+    const singleEval = await evaluate(evaluationRequest(sessionWithBirth));
+    expect(singleEval.status).toBe(200);
+    const singleResult = await singleEval.json() as AnalysisResponse;
+    expect(singleResult.vaccines.map((v) => v.id)).toEqual(["herpes_zoster"]);
+  });
+
   it("flags post-reference dates and returns localizable warnings", async () => {
     installVisionFixture(localVision, "15.03.2027", "14.03.2027");
     const response = await extract(await upload(true, false));

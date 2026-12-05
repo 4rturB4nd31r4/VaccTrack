@@ -56,6 +56,7 @@ export interface Blockers {
   birthDateUnconfirmed: boolean;
   rows: string[];
   noCanton: boolean;
+  noVaccines: boolean;
 }
 
 export function getBlockers(p: VaccineSessionPayload, birthDateInput: string): Blockers {
@@ -65,11 +66,12 @@ export function getBlockers(p: VaccineSessionPayload, birthDateInput: string): B
     birthDateUnconfirmed: bd.needs_review && !bd.verified_by_pharmacist,
     rows: p.vaccinations_extracted.filter(rowBlocks).map((v) => v.id),
     noCanton: !p.session_context.pharmacy_canton,
+    noVaccines: p.session_context.requested_vaccines.length === 0,
   };
 }
 
 export function canEvaluate(b: Blockers): boolean {
-  return !b.birthDateInvalid && !b.birthDateUnconfirmed && b.rows.length === 0 && !b.noCanton;
+  return !b.birthDateInvalid && !b.birthDateUnconfirmed && b.rows.length === 0 && !b.noCanton && !b.noVaccines;
 }
 
 /** Infer whether the record is a full booklet, missing booklet info, manually entered, or unknown. */
@@ -148,7 +150,14 @@ export function toWirePayload(p: VaccineSessionPayload): VaccineSessionPayload {
     booklet_pages: p.booklet_pages.map(({ src: _src, ...rest }) => rest),
     vaccinations_extracted: p.vaccinations_extracted
       .filter((v) => !v.ignored)
-      .map(({ ignored: _ignored, ...rest }) => rest),
+      .map(
+        ({
+          ignored: _ignored,
+          date_inferred_from: _dateInferredFrom,
+          ocr_confidence: _ocrConfidence,
+          ...rest
+        }) => rest,
+      ),
     has_ignored_entries: hadIgnoredRows,
   };
 }

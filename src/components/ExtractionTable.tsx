@@ -21,7 +21,15 @@ import { Badge } from "@/components/ui/badge";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { useSession } from "@/state/useSessionStore";
 import type { ExtractedField, VaccinationEntry } from "@/types/contract";
-import { formatSwissDate, maskSwissDate, parseRawDate, parseSwissDate } from "@/lib/dates";
+import {
+  applyDateInferenceConfidence,
+  formatInferredDate,
+  formatSwissDate,
+  isTwoDigitYearRaw,
+  maskSwissDate,
+  parseRawDate,
+  parseSwissDate,
+} from "@/lib/dates";
 import { Textarea } from "@/components/ui/textarea";
 import { READ_LABELS, fmt } from "@/lib/i18n";
 import { OCR_COPY } from "@/lib/ocrCopy";
@@ -181,12 +189,44 @@ export function PatientPanel() {
             const masked = maskSwissDate(v);
             setBirthInput(masked);
             const parsed = parseSwissDate(masked);
+            const shouldReinfer = parsed !== null || masked === "";
             setPayload((p) => ({
               ...p,
               patient_extracted: {
                 ...p.patient_extracted,
                 birth_date: { ...p.patient_extracted.birth_date, value: parsed },
               },
+              ...(shouldReinfer
+                ? {
+                    vaccinations_extracted: p.vaccinations_extracted.map((row) => {
+                      const rawShort =
+                        row.date_inferred_from ?? (isTwoDigitYearRaw(row.date_raw) ? row.date_raw : null);
+                      if (row.ignored || row.verified_by_pharmacist || !rawShort) {
+                        return row;
+                      }
+                      const inferred = parseRawDate(rawShort, {
+                        birthIso: parsed,
+                        referenceDate: p.session_context.reference_date,
+                      });
+                      const expanded = formatInferredDate(inferred);
+                      const baseConfidence = row.source === "manual" ? 1 : (row.ocr_confidence ?? row.confidence);
+                      return {
+                        ...row,
+                        date_raw: expanded ?? rawShort,
+                        date_inferred_from: expanded ? rawShort.trim() : undefined,
+                        date_parsed: inferred.date_parsed,
+                        date_year: inferred.date_year,
+                        date_month: inferred.date_month,
+                        date_precision: inferred.date_precision,
+                        ...(row.source === "ocr" ? { ocr_confidence: baseConfidence } : {}),
+                        confidence: applyDateInferenceConfidence(baseConfidence, inferred),
+                        read_status:
+                          inferred.date_precision === "illegible" ? "unverifiable" : "needs_review",
+                        needs_review: true,
+                      };
+                    }),
+                  }
+                : {}),
             }));
           }}
         />
@@ -214,8 +254,10 @@ function dupKey(v: VaccinationEntry) {
 }
 
 function Row({ v, dup }: { v: VaccinationEntry; dup: VaccinationEntry | undefined }) {
-  const { t, appLang, setPayload, setHoveredId, select, selectedId, hoveredId, focusIds } =
+  const { t, appLang, payload, setPayload, setHoveredId, select, selectedId, hoveredId, focusIds } =
     useSession();
+  const birthIso = payload.patient_extracted.birth_date.value;
+  const referenceDate = payload.session_context.reference_date;
   const [dateDraft, setDateDraft] = useState(v.date_raw);
   useEffect(() => {
     setDateDraft(v.date_raw);
@@ -245,13 +287,22 @@ function Row({ v, dup }: { v: VaccinationEntry; dup: VaccinationEntry | undefine
         : "review";
   const activeId = hoveredId ?? selectedId;
   const active = focusIds.length > 0 ? focusIds.includes(v.id) : activeId === v.id;
+  const inferenceSourceRaw =
+    v.date_inferred_from ?? (isTwoDigitYearRaw(v.date_raw) ? v.date_raw : null);
+  const inferredDate = useMemo(
+    () => (inferenceSourceRaw ? parseRawDate(inferenceSourceRaw, { birthIso, referenceDate }) : null),
+    [birthIso, inferenceSourceRaw, referenceDate],
+  );
+  const inferredReason = inferredDate?.inference_basis
+    ? t[`inferredYear_${inferredDate.inference_basis}`]
+    : null;
   const precisionNote =
     v.date_precision === "year_only"
       ? t.yearOnly
       : v.date_precision === "month_year"
         ? t.monthYear
         : v.date_precision === "illegible"
-          ? t.illegible
+          ? inferredReason ?? t.illegible
           : null;
 
   return (
@@ -281,10 +332,20 @@ function Row({ v, dup }: { v: VaccinationEntry; dup: VaccinationEntry | undefine
           onChange={(e) => setDateDraft(e.target.value)}
           onBlur={() => {
             if (dateDraft === v.date_raw) return;
-            const parsed = parseRawDate(dateDraft);
+            const parsed = parseRawDate(dateDraft, { birthIso, referenceDate });
+            const expanded = formatInferredDate(parsed);
+            const nextDateRaw = expanded ?? dateDraft;
+            const baseConfidence = v.source === "manual" ? 1 : (v.ocr_confidence ?? v.confidence);
+            setDateDraft(nextDateRaw);
             update({
-              date_raw: dateDraft,
-              ...parsed,
+              date_raw: nextDateRaw,
+              date_inferred_from: expanded ? dateDraft.trim() : undefined,
+              date_parsed: parsed.date_parsed,
+              date_year: parsed.date_year,
+              date_month: parsed.date_month,
+              date_precision: parsed.date_precision,
+              ...(v.source === "ocr" ? { ocr_confidence: baseConfidence } : {}),
+              confidence: applyDateInferenceConfidence(baseConfidence, parsed),
               read_status: parsed.date_precision === "illegible" ? "unverifiable" : "needs_review",
               needs_review: true,
               verified_by_pharmacist: false,
@@ -294,13 +355,46 @@ function Row({ v, dup }: { v: VaccinationEntry; dup: VaccinationEntry | undefine
           aria-label={t.date}
           disabled={v.ignored}
         />
-        <div className="mt-0.5 font-mono text-[10px] text-muted-foreground">
+        <div className="mt-0.5 flex flex-wrap items-center gap-1 font-mono text-[10px] text-muted-foreground">
           {v.date_parsed ? (
-            formatSwissDate(v.date_parsed)
+            <span>
+              {v.date_inferred_from && inferredDate?.year_inferred
+                ? v.date_inferred_from
+                : formatSwissDate(v.date_parsed)}
+            </span>
           ) : (
-            precisionNote && (
-              <span className="font-sans font-medium text-warning">⚠ {precisionNote}</span>
-            )
+            <>
+              {v.date_precision === "month_year" && v.date_month && v.date_year && (
+                <span>
+                  {v.date_inferred_from && inferredDate?.year_inferred
+                    ? v.date_inferred_from
+                    : `${String(v.date_month).padStart(2, "0")}.${v.date_year}`}
+                </span>
+              )}
+              {precisionNote && (
+                <span
+                  className={cn(
+                    "font-sans font-medium",
+                    inferredDate?.inference_basis === "ambiguous" ||
+                      inferredDate?.inference_basis === "out_of_range"
+                      ? "text-danger"
+                      : "text-warning",
+                  )}
+                >
+                  ⚠ {precisionNote}
+                </span>
+              )}
+            </>
+          )}
+          {inferredDate?.year_inferred && inferredReason && (
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <span className="cursor-help rounded bg-secondary px-1 font-sans text-[10px] text-muted-foreground">
+                  {t.inferredYear}
+                </span>
+              </TooltipTrigger>
+              <TooltipContent>{inferredReason}</TooltipContent>
+            </Tooltip>
           )}
         </div>
       </td>

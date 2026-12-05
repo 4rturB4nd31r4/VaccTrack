@@ -6,24 +6,24 @@ import { analysisPermissionLabel, analysisText } from "@/lib/analysis-copy";
 import { VACCINE_NAMES } from "@/lib/i18n";
 import { inferHistoryStatus, isHistoryIncomplete } from "@/lib/review";
 import {
-  REQUIRED_VACCINES,
   analysisId,
   type AnalysisPermission,
   type AnalysisResponse,
   type AnalysisStatus,
 } from "@/types/analysis";
-import type {
-  AssessmentStatus,
-  Citation,
-  EvaluationResponse,
-  FollowUpQuestion,
-  Lang,
-  PharmacyPermission,
-  TraceStep,
-  VaccinationEntry,
-  VaccineAssessment,
-  VaccineKey,
-  VaccineSessionPayload,
+import {
+  CORE_VACCINES,
+  type AssessmentStatus,
+  type Citation,
+  type EvaluationResponse,
+  type FollowUpQuestion,
+  type Lang,
+  type PharmacyPermission,
+  type TraceStep,
+  type VaccinationEntry,
+  type VaccineAssessment,
+  type VaccineKey,
+  type VaccineSessionPayload,
 } from "@/types/contract";
 
 const D01: Citation = {
@@ -596,12 +596,10 @@ export function explain(a: VaccineAssessment[], lang: Lang) {
 
 /** Local UI/UX mock adapter producing the public AnalysisResponse without calling the backend API. */
 export function mockAnalysis(p: VaccineSessionPayload): AnalysisResponse {
-  const requested = [
-    ...REQUIRED_VACCINES,
-    ...(["meningococcal", "rsv"] as const).filter((key) =>
-      p.session_context.requested_vaccines.includes(key),
-    ),
-  ];
+  const selected = CORE_VACCINES.filter((key) =>
+    p.session_context.requested_vaccines.includes(key),
+  );
+  const requested = selected.length > 0 ? selected : [...CORE_VACCINES];
   const res = mockEvaluate({
     ...p,
     session_context: { ...p.session_context, requested_vaccines: requested },

@@ -1,9 +1,17 @@
 import { describe, expect, it } from "vitest";
-import { ageOn, maskSwissDate, parseRawDate, parseSwissDate } from "@/lib/dates";
+import {
+  ageOn,
+  applyDateInferenceConfidence,
+  formatInferredDate,
+  isTwoDigitYearRaw,
+  maskSwissDate,
+  parseRawDate,
+  parseSwissDate,
+} from "@/lib/dates";
 import { canEvaluate, emptyTriage, getBlockers, inferHistoryStatus, toWirePayload } from "@/lib/review";
 import { emptySession } from "@/lib/session";
 import { inferAntigensFromLabel } from "@/lib/vaccineMap";
-import { mockEvaluate } from "@/mocks/mockEngine";
+import { mockAnalysis, mockEvaluate } from "@/mocks/mockEngine";
 import { DEMOS, demoSession } from "@/mocks/sampleResponses";
 
 describe("Swiss date entry", () => {
@@ -36,7 +44,189 @@ describe("Swiss date entry", () => {
   });
 });
 
+describe("Two-digit year inference", () => {
+  const ref = "2026-12-05";
+
+  it("identifies dot-separated Swiss two-digit year formats without matching smudged slash dates", () => {
+    expect(isTwoDigitYearRaw("16.6.92")).toBe(true);
+    expect(isTwoDigitYearRaw("3.4.15")).toBe(true);
+    expect(isTwoDigitYearRaw("06.92")).toBe(true);
+    expect(isTwoDigitYearRaw("16.06.1992")).toBe(false);
+    expect(isTwoDigitYearRaw("19/1.16")).toBe(false);
+    expect(isTwoDigitYearRaw("1992")).toBe(false);
+  });
+
+  it("infers centuries uniquely from patient date of birth and caps confidence at 0.92", () => {
+    const p92 = parseRawDate("16.6.92", { birthIso: "1992-03-14", referenceDate: ref });
+    expect(p92).toEqual({
+      date_parsed: "1992-06-16",
+      date_year: 1992,
+      date_month: 6,
+      date_precision: "full",
+      year_inferred: true,
+      inference_basis: "birth_date",
+      confidence_factor: 0.92,
+    });
+    expect(applyDateInferenceConfidence(0.98, p92)).toBe(0.92);
+    expect(applyDateInferenceConfidence(0.82, p92)).toBe(0.82);
+
+    const p15 = parseRawDate("3.4.15", { birthIso: "1992-03-14", referenceDate: ref });
+    expect(p15.date_parsed).toBe("2015-04-03");
+    expect(p15.inference_basis).toBe("birth_date");
+    expect(p15.confidence_factor).toBe(0.92);
+  });
+
+  it("falls back to 122-year max human lifespan (0.85) when unique and 100-year rolling window (0.75) when two centuries fit", () => {
+    // 2092 is in the future -> only 1992 fits in [1904-12-05, 2026-12-05]
+    const p92 = parseRawDate("16.6.92", { referenceDate: ref });
+    expect(p92).toMatchObject({
+      date_parsed: "1992-06-16",
+      date_year: 1992,
+      date_month: 6,
+      date_precision: "full",
+      year_inferred: true,
+      inference_basis: "max_lifespan",
+      confidence_factor: 0.85,
+    });
+
+    // 1902 is >122 years before 2026-12-05 -> only 2002 fits
+    const p02 = parseRawDate("11.3.02", { referenceDate: ref });
+    expect(p02).toMatchObject({
+      date_parsed: "2002-03-11",
+      inference_basis: "max_lifespan",
+      confidence_factor: 0.85,
+    });
+
+    // Both 1915 and 2015 fall within 122 years -> rolling 100-year window picks 2015 at lower confidence (0.75)
+    const p15 = parseRawDate("3.4.15", { referenceDate: ref });
+    expect(p15).toMatchObject({
+      date_parsed: "2015-04-03",
+      inference_basis: "rolling_century",
+      confidence_factor: 0.75,
+    });
+
+    // Exact reference date 05.12.26 resolves to 2026-12-05 rather than tripping the 100-year boundary
+    const pToday = parseRawDate("05.12.26", { referenceDate: ref });
+    expect(pToday).toMatchObject({
+      date_parsed: "2026-12-05",
+      inference_basis: "rolling_century",
+      confidence_factor: 0.75,
+    });
+
+    // Day after reference date in current year (06.12.26) cannot be 2026 -> uniquely 1926
+    const pPast = parseRawDate("06.12.26", { referenceDate: ref });
+    expect(pPast).toMatchObject({
+      date_parsed: "1926-12-06",
+      inference_basis: "max_lifespan",
+      confidence_factor: 0.85,
+    });
+  });
+
+  it("fails closed when a centenarian's lifetime spans two matching years or when a date falls outside lifetime", () => {
+    // Born 1920-01-10: both 1922-04-03 and 2022-04-03 fall within [1920-01-10, 2026-12-05]
+    const ambiguous = parseRawDate("3.4.22", { birthIso: "1920-01-10", referenceDate: ref });
+    expect(ambiguous).toMatchObject({
+      date_parsed: null,
+      date_year: null,
+      date_precision: "illegible",
+      inference_basis: "ambiguous",
+      confidence_factor: 0.4,
+    });
+
+    // Born 1992-03-14: 1984 is before birth, 2084 is after reference date -> out_of_range
+    const outOfRange = parseRawDate("14.5.84", { birthIso: "1992-03-14", referenceDate: ref });
+    expect(outOfRange).toMatchObject({
+      date_parsed: null,
+      date_year: null,
+      date_precision: "illegible",
+      inference_basis: "out_of_range",
+      confidence_factor: 0.3,
+    });
+  });
+
+  it("infers mm.yy without inventing a day, validates leap years, and rejects invalid calendar dates", () => {
+    const my = parseRawDate("06.92", { birthIso: "1992-03-14", referenceDate: ref });
+    expect(my).toEqual({
+      date_parsed: null,
+      date_year: 1992,
+      date_month: 6,
+      date_precision: "month_year",
+      year_inferred: true,
+      inference_basis: "birth_date",
+      confidence_factor: 0.92,
+    });
+
+    // 1992 is a leap year; 1993 is not
+    expect(parseRawDate("29.2.92", { birthIso: "1990-01-01", referenceDate: ref }).date_parsed).toBe("1992-02-29");
+    expect(parseRawDate("29.2.93", { birthIso: "1990-01-01", referenceDate: ref })).toEqual({
+      date_parsed: null,
+      date_year: null,
+      date_month: null,
+      date_precision: "illegible",
+    });
+
+    // Impossible date 31.02.92 is plain illegible without an inference_basis
+    expect(parseRawDate("31.02.92", { birthIso: "1990-01-01", referenceDate: ref })).toEqual({
+      date_parsed: null,
+      date_year: null,
+      date_month: null,
+      date_precision: "illegible",
+    });
+
+    // Mixed separator stays illegible
+    expect(parseRawDate("19/1.16", { birthIso: "1992-03-14", referenceDate: ref }).date_precision).toBe("illegible");
+  });
+
+  it("normalizes inferred two-digit demo rows to dd.mm.yyyy, caps confidence, and strips frontend-only fields on wire export", () => {
+    const b1 = demoSession("B1");
+    const fsmeRow = b1.vaccinations_extracted.find((v) => v.id === "vac_10");
+    const mmrRow = b1.vaccinations_extracted.find((v) => v.id === "vac_09");
+    expect(fsmeRow?.date_raw).toBe("03.04.2015");
+    expect(fsmeRow?.date_inferred_from).toBe("3.4.15");
+    expect(mmrRow?.date_raw).toBe("12.09.1997");
+    expect(mmrRow?.date_inferred_from).toBe("12.9.97");
+
+    const b5 = demoSession("B5");
+    const shortRow = b5.vaccinations_extracted.find((v) => v.id === "b5_vac_01");
+    const fullRow = b5.vaccinations_extracted.find((v) => v.date_raw === "12.09.2026");
+    expect(shortRow?.date_raw).toBe("30.11.2007");
+    expect(shortRow?.date_inferred_from).toBe("30.11.07");
+    expect(shortRow?.confidence).toBe(0.92);
+    expect(shortRow?.ocr_confidence).toBe(0.97);
+    expect(fullRow?.confidence).toBe(0.97);
+    expect(fullRow?.date_inferred_from).toBeUndefined();
+    expect(fullRow?.ocr_confidence).toBeUndefined();
+
+    expect(
+      formatInferredDate(parseRawDate("06.92", { birthIso: "1992-03-14", referenceDate: ref })),
+    ).toBe("06.1992");
+    expect(formatInferredDate(parseRawDate("16.06.1992", { referenceDate: ref }))).toBeNull();
+
+    const wire = toWirePayload(b5);
+    expect(
+      wire.vaccinations_extracted.every(
+        (v) => !("ocr_confidence" in v) && !("date_inferred_from" in v),
+      ),
+    ).toBe(true);
+  });
+});
+
 describe("Evaluate is blocked until review", () => {
+  it("blocks when no vaccines are selected and evaluates only selected vaccines in mockAnalysis", () => {
+    const p = demoSession("B5");
+    p.vaccinations_extracted = p.vaccinations_extracted.map((v) => ({
+      ...v,
+      verified_by_pharmacist: true,
+    }));
+    p.session_context.requested_vaccines = [];
+    const blockers = getBlockers(p, "30.09.2007");
+    expect(blockers.noVaccines).toBe(true);
+    expect(canEvaluate(blockers)).toBe(false);
+
+    p.session_context.requested_vaccines = ["herpes_zoster", "rsv"];
+    expect(canEvaluate(getBlockers(p, "30.09.2007"))).toBe(true);
+    expect(mockAnalysis(p).vaccines.map((v) => v.id)).toEqual(["herpes_zoster", "rsv"]);
+  });
   it("blocks while a needs-review row is unconfirmed", () => {
     const p = demoSession("B1");
     expect(canEvaluate(getBlockers(p, "14.03.1992"))).toBe(false);

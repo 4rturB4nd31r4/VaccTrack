@@ -1,7 +1,5 @@
 "use client";
 
-import { REQUIRED_VACCINES } from "@/types/analysis";
-
 import { useState } from "react";
 import { AlertTriangle, Check, ChevronsUpDown, Loader2, ScanSearch } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -211,6 +209,7 @@ export function TriagePanel() {
 
   const msgs = [
     b.noCanton && t.b_canton,
+    b.noVaccines && t.b_vaccines,
     b.birthDateInvalid && t.b_birth,
     b.birthDateUnconfirmed && t.b_birthConfirm,
     b.rows.length > 0 && fmt(b.rows.length === 1 ? t.b_rows : t.b_rows_many, { n: b.rows.length }),
@@ -316,12 +315,12 @@ export function TriagePanel() {
         </h3>
         <div className="flex flex-wrap gap-1.5">
           {CORE_VACCINES.map((k) => {
-            const mandatory = REQUIRED_VACCINES.includes(k);
-            const on = mandatory || ctx.requested_vaccines.includes(k);
+            const on = ctx.requested_vaccines.includes(k);
             return (
               <button
                 key={k}
-                disabled={mandatory}
+                type="button"
+                aria-pressed={on}
                 onClick={() =>
                   setCtx({
                     requested_vaccines: on
@@ -330,8 +329,10 @@ export function TriagePanel() {
                   })
                 }
                 className={cn(
-                  "rounded-full border px-2.5 py-1 text-xs",
-                  on ? "border-ink bg-ink text-ink-foreground" : "text-muted-foreground",
+                  "cursor-pointer rounded-full border px-2.5 py-1 text-xs transition-colors",
+                  on
+                    ? "border-ink bg-ink text-ink-foreground hover:bg-ink/90"
+                    : "text-muted-foreground hover:border-foreground/30 hover:text-foreground",
                 )}
               >
                 {VACCINE_NAMES[k][appLang]}
@@ -352,7 +353,7 @@ export function TriagePanel() {
         </div>
         <Button
           size="lg"
-          disabled={!ok || evaluationPending || extractionPending || ctx.requested_vaccines.length === 0}
+          disabled={!ok || evaluationPending || extractionPending}
           onClick={() => void runEvaluation()}
           className="shrink-0"
         >

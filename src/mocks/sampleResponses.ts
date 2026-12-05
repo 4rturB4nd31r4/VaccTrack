@@ -7,6 +7,12 @@ import type {
   VaccinationEntry,
   VaccineSessionPayload,
 } from "@/types/contract";
+import {
+  applyDateInferenceConfidence,
+  formatInferredDate,
+  isTwoDigitYearRaw,
+  parseRawDate,
+} from "@/lib/dates";
 import { emptySession } from "@/lib/session";
 export { emptySession } from "@/lib/session";
 
@@ -945,5 +951,18 @@ export function demoSession(id: DemoId): VaccineSessionPayload {
     };
     s.vaccinations_extracted = b5Rows();
   }
+  const birthIso = s.patient_extracted.birth_date.value;
+  const referenceDate = s.session_context.reference_date;
+  s.vaccinations_extracted = s.vaccinations_extracted.map((entry) => {
+    if (!isTwoDigitYearRaw(entry.date_raw)) return entry;
+    const parsed = parseRawDate(entry.date_raw, { birthIso, referenceDate });
+    const expanded = formatInferredDate(parsed);
+    return {
+      ...entry,
+      ...(expanded ? { date_raw: expanded, date_inferred_from: entry.date_raw.trim() } : {}),
+      ocr_confidence: entry.confidence,
+      confidence: applyDateInferenceConfidence(entry.confidence, parsed),
+    };
+  });
   return s;
 }

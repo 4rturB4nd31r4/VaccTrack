@@ -1,3 +1,9 @@
+import {
+  applyDateInferenceConfidence,
+  formatInferredDate,
+  isTwoDigitYearRaw,
+  parseRawDate,
+} from "@/lib/dates";
 import { OCR_COPY } from "@/lib/ocrCopy";
 import { emptySession, REFERENCE_DATE } from "@/lib/session";
 import type { ExtractedField, Lang, Region, VaccineSessionPayload, VaccinationEntry } from "@/types/contract";
@@ -33,9 +39,20 @@ function areaOnPage(area: VisionRegion | null | undefined, page_index: number): 
   return { ...area, page_index, width: Math.min(area.width, 1 - area.x), height: Math.min(area.height, 1 - area.y) };
 }
 
-function wireDose(dose: ExtractedDose, index: number, reviewNote: string): VaccinationEntry {
+function wireDose(
+  dose: ExtractedDose,
+  index: number,
+  reviewNote: string,
+  birthIso: string | null,
+): VaccinationEntry {
   const antigens = [...new Set(dose.mapped_antigens.map((antigen) => ANTIGEN_CODES[antigen] ?? antigen))];
-  const dateParts = dose.date_raw?.match(/\d+/g) ?? [];
+  const rawDate = dose.date_raw ?? "";
+  const inferred =
+    dose.date_precision === "illegible" && isTwoDigitYearRaw(rawDate)
+      ? parseRawDate(rawDate, { birthIso, referenceDate: REFERENCE_DATE })
+      : null;
+
+  const dateParts = rawDate.match(/\d+/g) ?? [];
   const year = dateParts.find((part) => part.length === 4) ?? "";
   const month = dateParts.find((part) => part.length < 3) ?? "";
   const afterReference = dose.date_parsed
@@ -43,19 +60,46 @@ function wireDose(dose: ExtractedDose, index: number, reviewNote: string): Vacci
     : !!year && (year > REFERENCE_DATE.slice(0, 4) || (
       dose.date_precision === "month_year" && year + "-" + month.padStart(2, "0") > REFERENCE_DATE.slice(0, 7)
     ));
-  const datePrecision = afterReference ? "illegible" : dose.date_precision;
-  const parsedDate = afterReference ? null : dose.date_parsed;
-  const confidence = dose.confidence ?? 0;
-  const needsReview = dose.needs_review || confidence < 0.85;
+
+  const datePrecision = inferred?.year_inferred
+    ? inferred.date_precision
+    : afterReference
+      ? "illegible"
+      : dose.date_precision;
+  const parsedDate = inferred?.year_inferred
+    ? inferred.date_parsed
+    : afterReference
+      ? null
+      : dose.date_parsed;
+  const dateYear = inferred?.year_inferred
+    ? inferred.date_year
+    : parsedDate
+      ? Number(parsedDate.slice(0, 4))
+      : datePrecision !== "illegible" && year
+        ? Number(year)
+        : null;
+  const dateMonth = inferred?.year_inferred
+    ? inferred.date_month
+    : parsedDate
+      ? Number(parsedDate.slice(5, 7))
+      : datePrecision === "month_year" && month
+        ? Number(month)
+        : null;
+  const expandedDate = inferred ? formatInferredDate(inferred) : null;
+  const rawConfidence = dose.confidence ?? 0;
+  const confidence = inferred
+    ? applyDateInferenceConfidence(rawConfidence, inferred)
+    : rawConfidence;
+  const needsReview = dose.needs_review || confidence < 0.85 || Boolean(inferred?.year_inferred);
   const unverifiable = datePrecision === "illegible" || !dose.vaccine_raw;
   return {
     id: "page_" + index + "_" + dose.id,
     source: "ocr",
     page_section: dose.page_section ?? "—",
-    date_raw: dose.date_raw ?? "",
+    date_raw: expandedDate ?? rawDate,
     date_parsed: parsedDate,
-    date_year: parsedDate ? Number(parsedDate.slice(0, 4)) : datePrecision !== "illegible" && year ? Number(year) : null,
-    date_month: parsedDate ? Number(parsedDate.slice(5, 7)) : datePrecision === "month_year" && month ? Number(month) : null,
+    date_year: dateYear,
+    date_month: dateMonth,
     date_precision: datePrecision,
     vaccine_raw: dose.vaccine_raw ?? "",
     mapped_antigens: antigens,
@@ -68,6 +112,8 @@ function wireDose(dose: ExtractedDose, index: number, reviewNote: string): Vacci
     verified_by_pharmacist: false,
     source_region: areaOnPage(dose.region, index),
     field_regions: null,
+    ...(expandedDate ? { date_inferred_from: rawDate.trim() } : {}),
+    ...(inferred ? { ocr_confidence: rawConfidence } : {}),
     ...(needsReview || unverifiable ? { review_note: reviewNote } : {}),
   };
 }
@@ -100,16 +146,17 @@ export function buildBookletSession(
   const copy = OCR_COPY[appLanguage];
   session.session_context.app_language = appLanguage;
   session.booklet_pages = pages;
-  session.vaccinations_extracted = transcriptions.flatMap((page, index) =>
-    page.doses.map((dose) => wireDose(dose, index, copy.row)),
-  );
-
   const headers = transcriptions.flatMap(({ patient }, index) => patient ? [{ patient, index }] : []);
   const birthDates = new Set(headers.flatMap(({ patient }) =>
     patient.birth_date && patient.birth_date <= REFERENCE_DATE ? [patient.birth_date] : [],
   ));
   const chosen = headers.find(({ patient }) => patient.birth_date && birthDates.has(patient.birth_date)) ?? headers[0];
   const missingBirth = birthDates.size !== 1;
+  const resolvedBirth = !missingBirth && chosen ? chosen.patient.birth_date : null;
+
+  session.vaccinations_extracted = transcriptions.flatMap((page, index) =>
+    page.doses.map((dose) => wireDose(dose, index, copy.row, resolvedBirth)),
+  );
   if (chosen) {
     const { patient, index } = chosen;
     const birthConfidence = patient.birth_date_confidence ?? 0;

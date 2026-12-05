@@ -105,6 +105,10 @@ export interface VaccinationEntry {
   source_region: Region | null;
   field_regions: Record<string, Region> | null;
   review_note?: string;
+  /** Frontend only: original two-digit booklet shorthand before expansion to dd.mm.yyyy / mm.yyyy. Never sent. */
+  date_inferred_from?: string;
+  /** Frontend only: raw OCR confidence before two-digit year inference capping. Never sent. */
+  ocr_confidence?: number;
   /** Frontend only: pharmacist chose to ignore an unreadable row. Ignored rows are not sent. */
   ignored?: boolean;
 }

@@ -31,9 +31,17 @@ describe("public deterministic analysis contract", () => {
     expect(userText).not.toMatch(/Shingrix|Boostrix|Prevenar|Bexsero|FSME-Immun|Abrysvo/i);
   });
 
-  it("always includes all six required vaccines, and adds the optional supported vaccines when selected", () => {
-    const session = reviewedSession(); session.session_context.requested_vaccines = ["dt_dtpa"];
-    expect(computeAnalysis(session).vaccines.map((entry) => entry.id)).toEqual(["influenza", "covid19", "fsme", "herpes_zoster", "dtp", "pneumococcal"]);
+  it("evaluates only the vaccines selected by the user and validates subsets against the response schema", () => {
+    const session = reviewedSession();
+    session.session_context.requested_vaccines = ["dt_dtpa"];
+    const single = computeAnalysis(session);
+    expect(single.vaccines.map((entry) => entry.id)).toEqual(["dtp"]);
+    expect(analysisResponseSchema.safeParse(single).success).toBe(true);
+
+    session.session_context.requested_vaccines = ["rsv", "herpes_zoster"];
+    const subset = computeAnalysis(session);
+    expect(subset.vaccines.map((entry) => entry.id)).toEqual(["herpes_zoster", "rsv"]);
+    expect(analysisResponseSchema.safeParse(subset).success).toBe(true);
   });
 
   it.each(["is_pregnant", "is_immunocompromised"] as const)("forces doctor_needed for %s even with a prescription", (field) => {

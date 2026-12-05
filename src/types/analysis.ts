@@ -1,6 +1,5 @@
 import type { Lang, VaccineKey } from "./contract";
 
-export const REQUIRED_VACCINES: VaccineKey[] = ["influenza", "covid19", "fsme", "herpes_zoster", "dt_dtpa", "pneumococcal"];
 export type AnalysisVaccineId = Exclude<VaccineKey, "dt_dtpa"> | "dtp";
 export type AnalysisStatus = "up_to_date" | "booster_due" | "catch_up_needed" | "info_missing";
 export type AnalysisPermission = "allowed" | "follow_up_only" | "not_allowed" | "doctor_needed";

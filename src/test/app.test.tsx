@@ -12,8 +12,8 @@ import { TriagePanel } from "@/components/TriagePanel";
 import { VerdictDashboard } from "@/components/VerdictDashboard";
 import { PatientExplainer } from "@/components/PatientExplainer";
 import { computeAnalysis } from "@/server/analysis";
-import { DICTS } from "@/lib/i18n";
-import type { VaccineSessionPayload } from "@/types/contract";
+import { DICTS, VACCINE_NAMES } from "@/lib/i18n";
+import { CORE_VACCINES, type VaccineSessionPayload } from "@/types/contract";
 
 function evaluateRequest(init?: RequestInit) {
   const session = JSON.parse(String(init?.body)) as VaccineSessionPayload;
@@ -267,7 +267,7 @@ describe("VaccineNavigatorApp UI flow", () => {
     );
 
     // 1. Single unified table (no tablist) includes both core and non-core vaccines (e.g. MMR-II)
-    const orangeVacBox = await screen.findByRole("button", { name: "16.6.92 · DiTePer + Polio" });
+    const orangeVacBox = await screen.findByRole("button", { name: "16.06.1992 · DiTePer + Polio" });
     expect(screen.queryByRole("tablist")).not.toBeInTheDocument();
     expect(document.getElementById("panel-vac_08")).not.toBeNull();
     fireEvent.mouseDown(orangeVacBox, { clientX: 10, clientY: 10 });
@@ -275,7 +275,7 @@ describe("VaccineNavigatorApp UI flow", () => {
     expect(document.getElementById("panel-vac_01")?.className).toContain("bg-info-soft");
 
     // 2. Dragging across green box (> 6px) must NOT change selection
-    const greenVacBox = screen.getByRole("button", { name: "20.8.92 · DiTePer + Polio" });
+    const greenVacBox = screen.getByRole("button", { name: "20.08.1992 · DiTePer + Polio" });
     fireEvent.mouseDown(greenVacBox, { clientX: 10, clientY: 10 });
     fireEvent.click(greenVacBox, { clientX: 40, clientY: 10 });
     expect(document.getElementById("panel-vac_01")?.className).toContain("bg-info-soft");
@@ -298,7 +298,7 @@ describe("VaccineNavigatorApp UI flow", () => {
     expect(document.getElementById("panel-patient_remarks")?.className).toContain("bg-info-soft");
 
     // 4b. Hover & click neutral (non-permanently highlighted) vaccination row (vac_03) -> previews blue and selects row on right panel
-    const neutralVacBox = screen.getByRole("button", { name: "22.10.92 · DiTePer + Polio" });
+    const neutralVacBox = screen.getByRole("button", { name: "22.10.1992 · DiTePer + Polio" });
     expect(neutralVacBox.className).toContain("border-transparent");
     fireEvent.mouseEnter(neutralVacBox);
     expect(neutralVacBox.className).toContain("border-info");
@@ -322,7 +322,7 @@ describe("VaccineNavigatorApp UI flow", () => {
     expect(document.getElementById("panel-vac_12")?.className).toContain("bg-info-soft");
 
     // 7. Click green non-core vaccine box (vac_08, MMR-II) -> highlights row directly in the unified table
-    const bonusBox = screen.getByRole("button", { name: "28.5.93 · MMR-II" });
+    const bonusBox = screen.getByRole("button", { name: "28.05.1993 · MMR-II" });
     fireEvent.mouseDown(bonusBox, { clientX: 10, clientY: 10 });
     fireEvent.click(bonusBox, { clientX: 10, clientY: 10 });
     expect(document.getElementById("panel-vac_08")?.className).toContain("bg-info-soft");
@@ -585,5 +585,133 @@ describe("VaccineNavigatorApp UI flow", () => {
     // Print prints in the active header language (Italian)
     fireEvent.click(screen.getByRole("button", { name: copyIt.print }));
     expect(printSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it("normalizes inferred two-digit dates to dd.mm.yyyy in inputs, updates confidence when birth date changes, and flags out-of-range dates", async () => {
+    const qc = new QueryClient();
+    const copy = DICTS.de;
+    const ManualHarness = () => {
+      const { load } = useSession();
+      useEffect(() => {
+        const s = demoSession("B1");
+        // Strip birth date and keep a single unconfirmed inferred OCR row with high raw confidence to test live re-inference
+        s.patient_extracted.birth_date = {
+          ...s.patient_extracted.birth_date,
+          value: null,
+          needs_review: true,
+          read_status: "needs_review",
+          verified_by_pharmacist: false,
+        };
+        s.vaccinations_extracted = [
+          {
+            ...s.vaccinations_extracted[0]!,
+            id: "ocr_short",
+            date_raw: "03.04.2015",
+            date_inferred_from: "3.4.15",
+            date_parsed: "2015-04-03",
+            date_year: 2015,
+            date_month: 4,
+            date_precision: "full",
+            confidence: 0.75,
+            ocr_confidence: 0.96,
+            read_status: "needs_review",
+            needs_review: true,
+            verified_by_pharmacist: false,
+          },
+        ];
+        load(s);
+      }, [load]);
+      return (
+        <>
+          <PatientPanel />
+          <ExtractionTable />
+        </>
+      );
+    };
+
+    render(
+      <QueryClientProvider client={qc}>
+        <SessionProvider>
+          <TooltipProvider>
+            <ManualHarness />
+          </TooltipProvider>
+        </SessionProvider>
+      </QueryClientProvider>,
+    );
+
+    // 1. Existing inferred OCR row displays dd.mm.yyyy inside the input, original shorthand + inferred badge underneath, and 75%
+    const ocrRow = (await screen.findByDisplayValue("03.04.2015")).closest("tr")!;
+    expect(within(ocrRow).getByText("3.4.15")).toBeInTheDocument();
+    expect(within(ocrRow).getByText(copy.inferredYear)).toBeInTheDocument();
+    expect(within(ocrRow).getByText("75%")).toBeInTheDocument();
+
+    // 2. Add a manual row and type 16.6.92 without birth date -> input normalizes to 16.06.1992 with 16.6.92 + inferred badge (85%)
+    fireEvent.click(screen.getByRole("button", { name: copy.addRow }));
+    const dateInputs = screen.getAllByLabelText(copy.date);
+    const manualDateInput = dateInputs[1]!;
+    const manualRow = manualDateInput.closest("tr")!;
+    fireEvent.change(manualDateInput, { target: { value: "16.6.92" } });
+    fireEvent.blur(manualDateInput);
+    expect(manualDateInput).toHaveValue("16.06.1992");
+    expect(within(manualRow).getByText("16.6.92")).toBeInTheDocument();
+    expect(within(manualRow).getByText(copy.inferredYear)).toBeInTheDocument();
+    expect(within(manualRow).getByText("85%")).toBeInTheDocument();
+
+    // 3. Enter patient birth date 14.03.1992 -> BOTH unconfirmed two-digit rows upgrade to 92% (birth_date)
+    const dobInput = screen.getByPlaceholderText(copy.birthDateHint);
+    fireEvent.change(dobInput, { target: { value: "14031992" } });
+    expect(within(ocrRow).getByText("92%")).toBeInTheDocument();
+    expect(within(manualRow).getByText("92%")).toBeInTheDocument();
+
+    // 4. Enter a two-digit date before birth (14.5.84) -> fails closed as unverifiable (30%) keeping raw input and red warning
+    fireEvent.change(manualDateInput, { target: { value: "14.5.84" } });
+    fireEvent.blur(manualDateInput);
+    expect(manualDateInput).toHaveValue("14.5.84");
+    expect(within(manualRow).getByText("30%")).toBeInTheDocument();
+    expect(within(manualRow).getByText(new RegExp(copy.inferredYear_out_of_range))).toBeInTheDocument();
+  });
+
+  it("allows toggling every vaccine to check freely, blocks when none selected, and evaluates only the chosen subset", async () => {
+    const qc = new QueryClient();
+    const copy = DICTS.de;
+    render(
+      <QueryClientProvider client={qc}>
+        <SessionProvider>
+          <TooltipProvider>
+            <DemoHarness id="B5" />
+          </TooltipProvider>
+        </SessionProvider>
+      </QueryClientProvider>,
+    );
+
+    await screen.findByDisplayValue("Bexsero");
+
+    // All 8 vaccine chips are enabled and pressed by default
+    const chips = CORE_VACCINES.map((key) =>
+      screen.getByRole("button", { name: VACCINE_NAMES[key].de }),
+    );
+    for (const chip of chips) {
+      expect(chip).toBeEnabled();
+      expect(chip).toHaveAttribute("aria-pressed", "true");
+    }
+
+    // Uncheck every vaccine -> Analyse disables and displays the vaccine blocker
+    for (const chip of chips) fireEvent.click(chip);
+    const analyseBtn = screen.getByRole("button", { name: copy.evaluate });
+    expect(analyseBtn).toBeDisabled();
+    expect(screen.getByText(new RegExp(copy.b_vaccines))).toBeInTheDocument();
+
+    // Re-select only Herpes zoster and RSV -> Analyse re-enables and returns ONLY those 2 vaccine cards
+    fireEvent.click(screen.getByRole("button", { name: VACCINE_NAMES.herpes_zoster.de }));
+    fireEvent.click(screen.getByRole("button", { name: VACCINE_NAMES.rsv.de }));
+    expect(analyseBtn).toBeEnabled();
+    fireEvent.click(analyseBtn);
+
+    expect(
+      await screen.findByRole("article", { name: VACCINE_NAMES.herpes_zoster.de }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("article", { name: VACCINE_NAMES.rsv.de })).toBeInTheDocument();
+    expect(screen.queryByRole("article", { name: VACCINE_NAMES.influenza.de })).not.toBeInTheDocument();
+    expect(screen.queryByRole("article", { name: VACCINE_NAMES.fsme.de })).not.toBeInTheDocument();
   });
 });
