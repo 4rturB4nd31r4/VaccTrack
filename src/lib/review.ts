@@ -1,0 +1,58 @@
+import type { PharmacistTriage, VaccinationEntry, VaccineSessionPayload } from "@/types/contract";
+import { parseSwissDate } from "./dates";
+
+/** A row still blocks evaluation when it needs review and the pharmacist neither confirmed nor ignored it. */
+export function rowBlocks(v: VaccinationEntry): boolean {
+  if (v.ignored) return false;
+  return (v.needs_review || v.read_status !== "verified") && !v.verified_by_pharmacist;
+}
+
+export interface Blockers {
+  birthDateInvalid: boolean;
+  birthDateUnconfirmed: boolean;
+  rows: string[];
+  noCanton: boolean;
+}
+
+export function getBlockers(p: VaccineSessionPayload, birthDateInput: string): Blockers {
+  const bd = p.patient_extracted.birth_date;
+  return {
+    birthDateInvalid: parseSwissDate(birthDateInput) === null,
+    birthDateUnconfirmed: bd.needs_review && !bd.verified_by_pharmacist,
+    rows: p.vaccinations_extracted.filter(rowBlocks).map((v) => v.id),
+    noCanton: !p.session_context.pharmacy_canton,
+  };
+}
+
+export function canEvaluate(b: Blockers): boolean {
+  return !b.birthDateInvalid && !b.birthDateUnconfirmed && b.rows.length === 0 && !b.noCanton;
+}
+
+/** Safety rule: unasked clinical questions start as null (never false). Only the prescription starts as false. */
+export function emptyTriage(): PharmacistTriage {
+  return {
+    is_pregnant: null,
+    is_immunocompromised: null,
+    has_autoimmune_disease: null,
+    has_chronic_condition: null,
+    risk_conditions: [],
+    has_severe_vaccine_allergy: null,
+    has_acute_severe_illness: null,
+    is_post_exposure: null,
+    has_medical_prescription: false,
+    lives_or_visits_fsme_risk_area: null,
+    close_contact_infant_under_6m: null,
+    history_status: "from_booklet",
+  };
+}
+
+/** Payload as sent to /evaluate: ignored rows dropped, frontend-only fields stripped. */
+export function toWirePayload(p: VaccineSessionPayload): VaccineSessionPayload {
+  return {
+    ...p,
+    booklet_pages: p.booklet_pages.map(({ src: _src, ...rest }) => rest),
+    vaccinations_extracted: p.vaccinations_extracted
+      .filter((v) => !v.ignored)
+      .map(({ ignored: _i, ...rest }) => rest),
+  };
+}

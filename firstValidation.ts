@@ -2,26 +2,34 @@ import OpenAI from "openai";
 import * as XLSX from "xlsx";
 import { readFile } from "node:fs/promises";
 
-const openai = new OpenAI();
-let cachedTables;
+type TableRow = Record<string, string>;
+type LoadedTables = { cantons: TableRow[]; rules: TableRow[] };
 
-async function loadTables() {
+let openaiClient: OpenAI | undefined;
+let cachedTables: Promise<LoadedTables> | undefined;
+
+function getOpenAI(): OpenAI {
+  openaiClient ??= new OpenAI();
+  return openaiClient;
+}
+
+async function loadTables(): Promise<LoadedTables> {
   const file = await readFile(
-    new URL("./GSK_Data_Pack/02_Cantonal_table.xlsx", import.meta.url)
+    new URL("./GSK_Data_Pack/02_Cantonal_table.xlsx", import.meta.url),
   );
   const workbook = XLSX.read(file, { type: "buffer" });
 
-  function rows(name) {
+  function rows(name: string): TableRow[] {
     const sheet = workbook.Sheets[name];
     if (!sheet) throw new Error(`Aba ausente no Excel: ${name}`);
-    return XLSX.utils.sheet_to_json(sheet, { defval: "", raw: false });
+    return XLSX.utils.sheet_to_json<TableRow>(sheet, { defval: "", raw: false });
   }
 
   return { cantons: rows("Cantons"), rules: rows("Rules") };
 }
 
-export async function extractText(question, canton) {
-  cachedTables ??= loadTables().catch((error) => {
+export async function extractText(question: string, canton: string): Promise<string> {
+  cachedTables ??= loadTables().catch((error: unknown) => {
     cachedTables = undefined;
     throw error;
   });
@@ -35,7 +43,7 @@ export async function extractText(question, canton) {
     throw new Error(`Cantão ausente na planilha: ${code}`);
   }
 
-  const response = await openai.responses.create({
+  const response = await getOpenAI().responses.create({
     model: process.env.OPENAI_MODEL ?? "gpt-5.4-mini",
     store: false,
     instructions: `

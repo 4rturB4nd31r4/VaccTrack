@@ -1,0 +1,604 @@
+"use client";
+
+import { useMemo, useState } from "react";
+import {
+  ArrowDown,
+  ArrowUp,
+  ArrowUpDown,
+  Check,
+  EyeOff,
+  Lock,
+  Merge,
+  Plus,
+  RotateCcw,
+  Stamp,
+  Trash2,
+} from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Badge } from "@/components/ui/badge";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { useSession } from "@/state/useSessionStore";
+import type { ExtractedField, VaccinationEntry } from "@/types/contract";
+import { formatSwissDate, maskSwissDate, parseRawDate, parseSwissDate } from "@/lib/dates";
+import { Textarea } from "@/components/ui/textarea";
+import { READ_LABELS, fmt } from "@/lib/i18n";
+import { rowBlocks } from "@/lib/review";
+import { inferAntigensFromLabel } from "@/lib/vaccineMap";
+import { cn } from "@/lib/utils";
+
+const pct = (c: number) => `${Math.round(c * 100)}%`;
+
+function PatientField({
+  label,
+  f,
+  value,
+  onChange,
+  placeholder,
+  error,
+  multiline,
+}: {
+  label: string;
+  f: ExtractedField;
+  value: string;
+  onChange: (v: string) => void;
+  placeholder?: string;
+  error?: string | null;
+  multiline?: boolean;
+}) {
+  const { t, setHoveredId, select, selectedId, setPayload } = useSession();
+  const flagged = f.needs_review && !f.verified_by_pharmacist;
+  const confirm = () =>
+    setPayload((p) => {
+      const key = (["birth_date", "allergies", "remarks"] as const).find(
+        (k) => p.patient_extracted[k].anchor_id === f.anchor_id,
+      );
+      if (!key) return p;
+      return {
+        ...p,
+        patient_extracted: {
+          ...p.patient_extracted,
+          [key]: {
+            ...p.patient_extracted[key],
+            verified_by_pharmacist: true,
+            read_status: "verified",
+            needs_review: false,
+          },
+        },
+      };
+    });
+  return (
+    <div
+      onMouseEnter={() => setHoveredId(f.anchor_id)}
+      onMouseLeave={() => setHoveredId(null)}
+      onFocus={() => f.source_region && select(f.anchor_id)}
+      className={cn(
+        "rounded-md border p-2.5 transition-colors",
+        flagged && "border-warning bg-warning-soft",
+        selectedId === f.anchor_id && "border-info",
+      )}
+    >
+      <div className="mb-1 flex items-center justify-between gap-2">
+        <label className="text-xs font-medium text-muted-foreground">{label}</label>
+        {f.source_region && (
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <span className="font-mono text-[10px] text-muted-foreground">
+                {pct(f.confidence)}
+              </span>
+            </TooltipTrigger>
+            <TooltipContent>
+              {t.confidence}: {pct(f.confidence)}
+            </TooltipContent>
+          </Tooltip>
+        )}
+      </div>
+      {multiline ? (
+        <Textarea
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+          placeholder={placeholder}
+          rows={2}
+          className="min-h-[2.5rem] resize-y bg-card py-1.5 text-sm"
+        />
+      ) : (
+        <Input
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+          placeholder={placeholder}
+          inputMode="numeric"
+          className="h-8 bg-card font-mono"
+          aria-invalid={!!error}
+        />
+      )}
+      {error && <p className="mt-1 text-xs text-danger">{error}</p>}
+      {flagged && (
+        <Button size="sm" variant="outline" className="mt-2 h-7 border-warning" onClick={confirm}>
+          <Check /> {t.confirm}
+        </Button>
+      )}
+    </div>
+  );
+}
+
+export function PatientPanel() {
+  const { t, payload, setPayload, birthInput, setBirthInput } = useSession();
+  const pe = payload.patient_extracted;
+  const iso = parseSwissDate(birthInput);
+  const setText = (k: "allergies" | "remarks", v: string) =>
+    setPayload((p) => ({
+      ...p,
+      patient_extracted: {
+        ...p.patient_extracted,
+        [k]: {
+          ...p.patient_extracted[k],
+          value: v.trim() ? v : null,
+          verified_by_pharmacist: true,
+          needs_review: false,
+          read_status: "verified",
+        },
+      },
+    }));
+
+  return (
+    <section className="space-y-3">
+      <div className="flex items-center justify-between gap-2">
+        <h2 className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">
+          {t.patient}
+        </h2>
+        <p className="flex items-center gap-1 text-[11px] text-muted-foreground">
+          <Lock className="size-3 shrink-0" /> {t.privacy}
+        </p>
+      </div>
+      <div className="grid gap-2 sm:grid-cols-3">
+        <PatientField
+          label={t.birthDate}
+          f={pe.birth_date}
+          value={birthInput}
+          placeholder={t.birthDateHint}
+          error={birthInput.length === 10 && !iso ? t.birthDateInvalid : null}
+          onChange={(v) => {
+            const masked = maskSwissDate(v);
+            setBirthInput(masked);
+            const parsed = parseSwissDate(masked);
+            setPayload((p) => ({
+              ...p,
+              patient_extracted: {
+                ...p.patient_extracted,
+                birth_date: { ...p.patient_extracted.birth_date, value: parsed },
+              },
+            }));
+          }}
+        />
+        <PatientField
+          label={t.allergies}
+          f={pe.allergies}
+          value={pe.allergies.value ?? ""}
+          onChange={(v) => setText("allergies", v)}
+          multiline
+        />
+        <PatientField
+          label={t.remarks}
+          f={pe.remarks}
+          value={pe.remarks.value ?? ""}
+          onChange={(v) => setText("remarks", v)}
+          multiline
+        />
+      </div>
+    </section>
+  );
+}
+
+function dupKey(v: VaccinationEntry) {
+  return v.date_parsed && v.mapped_antigens[0] ? `${v.date_parsed}|${v.mapped_antigens[0]}` : null;
+}
+
+function Row({ v, dup }: { v: VaccinationEntry; dup: VaccinationEntry | undefined }) {
+  const { t, appLang, setPayload, setHoveredId, select, selectedId, hoveredId, focusIds } =
+    useSession();
+  const [dateDraft, setDateDraft] = useState(v.date_raw);
+  const update = (patch: Partial<VaccinationEntry>) =>
+    setPayload((p) => ({
+      ...p,
+      vaccinations_extracted: p.vaccinations_extracted.map((r) =>
+        r.id === v.id ? { ...r, ...patch } : r,
+      ),
+    }));
+  const remove = (id: string) =>
+    setPayload((p) => ({
+      ...p,
+      vaccinations_extracted: p.vaccinations_extracted.filter((r) => r.id !== id),
+    }));
+  const blocks = rowBlocks(v);
+  const tone = v.ignored
+    ? "ignored"
+    : v.verified_by_pharmacist || !blocks
+      ? "ok"
+      : v.read_status === "unverifiable"
+        ? "bad"
+        : "review";
+  const active = selectedId === v.id || hoveredId === v.id || focusIds.includes(v.id);
+  const precisionNote =
+    v.date_precision === "year_only"
+      ? t.yearOnly
+      : v.date_precision === "month_year"
+        ? t.monthYear
+        : v.date_precision === "illegible"
+          ? t.illegible
+          : null;
+
+  return (
+    <tr
+      onMouseEnter={() => setHoveredId(v.id)}
+      onMouseLeave={() => setHoveredId(null)}
+      onClick={() => v.source_region && select(v.id)}
+      className={cn(
+        "border-b align-top transition-colors [&>td]:px-2 [&>td]:py-2",
+        tone === "review" && "bg-warning-soft shadow-[inset_3px_0_0_var(--warning)]",
+        tone === "bad" && "bg-danger-soft shadow-[inset_3px_0_0_var(--danger)]",
+        tone === "ignored" && "opacity-45",
+        active && "bg-info-soft shadow-[inset_3px_0_0_var(--info)]",
+        v.source_region && "cursor-pointer",
+      )}
+    >
+      <td className="max-w-[9rem] text-xs text-muted-foreground">{v.page_section}</td>
+      <td className="w-32">
+        <Input
+          value={dateDraft}
+          onClick={(e) => e.stopPropagation()}
+          onChange={(e) => setDateDraft(e.target.value)}
+          onBlur={() => {
+            if (dateDraft === v.date_raw) return;
+            const parsed = parseRawDate(dateDraft);
+            update({
+              date_raw: dateDraft,
+              ...parsed,
+              read_status: parsed.date_precision === "illegible" ? "unverifiable" : "verified",
+              needs_review: parsed.date_precision !== "full",
+              verified_by_pharmacist: parsed.date_precision !== "illegible",
+            });
+          }}
+          className="h-8 bg-card font-mono text-sm"
+          aria-label={t.date}
+          disabled={v.ignored}
+        />
+        <div className="mt-0.5 font-mono text-[10px] text-muted-foreground">
+          {v.date_parsed ? (
+            formatSwissDate(v.date_parsed)
+          ) : (
+            precisionNote && (
+              <span className="font-sans font-medium text-warning">⚠ {precisionNote}</span>
+            )
+          )}
+        </div>
+      </td>
+      <td className="min-w-[9rem]">
+        <Input
+          value={v.vaccine_raw}
+          onClick={(e) => e.stopPropagation()}
+          onChange={(e) => {
+            const nextLabel = e.target.value;
+            const inferred = inferAntigensFromLabel(nextLabel);
+            update({
+              vaccine_raw: nextLabel,
+              verified_by_pharmacist: true,
+              ...(inferred
+                ? {
+                    mapped_antigens: inferred.mapped_antigens,
+                    in_core_scope: inferred.in_core_scope,
+                  }
+                : {}),
+            });
+          }}
+          className="h-8 bg-card text-sm"
+          aria-label={t.vaccine}
+          disabled={v.ignored}
+        />
+        <div className="mt-1 flex flex-wrap gap-1">
+          {v.mapped_antigens.map((a) => (
+            <span key={a} className="rounded bg-secondary px-1 font-mono text-[10px]">
+              {a}
+            </span>
+          ))}
+          {v.source === "manual" && (
+            <Badge variant="outline" className="h-4 px-1 text-[10px]">
+              {t.manualSource}
+            </Badge>
+          )}
+        </div>
+      </td>
+      <td className="w-28">
+        <Input
+          value={v.lot_number ?? ""}
+          onClick={(e) => e.stopPropagation()}
+          onChange={(e) => update({ lot_number: e.target.value || null })}
+          className="h-8 bg-card font-mono text-xs"
+          aria-label={t.lot}
+          disabled={v.ignored}
+        />
+      </td>
+      <td className="w-12 text-center">
+        <button
+          onClick={(e) => {
+            e.stopPropagation();
+            update({ has_official_stamp: !v.has_official_stamp });
+          }}
+          aria-label={t.stamp}
+          className={cn(
+            "mt-1.5 inline-grid size-6 place-items-center rounded",
+            v.has_official_stamp ? "text-success" : "text-muted-foreground/40",
+          )}
+        >
+          <Stamp className="size-4" />
+        </button>
+      </td>
+      <td className="min-w-[7rem]">
+        <Input
+          value={v.notes ?? ""}
+          onClick={(e) => e.stopPropagation()}
+          onChange={(e) => update({ notes: e.target.value || null })}
+          className="h-8 bg-card text-xs"
+          aria-label={t.notes}
+          disabled={v.ignored}
+        />
+        {dup && !v.ignored && (
+          <div className="mt-1 flex items-center gap-1 text-[11px] text-warning">
+            {t.duplicate}
+            <button
+              className="inline-flex items-center gap-0.5 font-medium underline"
+              onClick={(e) => {
+                e.stopPropagation();
+                remove(v.confidence >= dup.confidence ? dup.id : v.id);
+              }}
+            >
+              <Merge className="size-3" /> {t.merge}
+            </button>
+          </div>
+        )}
+      </td>
+      <td className="w-44">
+        <div className="flex flex-col items-start gap-1">
+          <span
+            className={cn(
+              "text-[11px] font-medium",
+              tone === "ok" && "text-success",
+              tone === "review" && "text-warning",
+              tone === "bad" && "text-danger",
+            )}
+          >
+            {v.ignored
+              ? t.ignored
+              : v.verified_by_pharmacist
+                ? `✓ ${t.confirmed}`
+                : READ_LABELS[v.read_status][appLang]}{" "}
+            · <span className="font-mono">{pct(v.confidence)}</span>
+          </span>
+          {tone === "bad" && <span className="text-[11px] text-danger">{t.illegibleHint}</span>}
+          <div className="flex flex-wrap gap-1" onClick={(e) => e.stopPropagation()}>
+            {blocks && v.read_status !== "unverifiable" && (
+              <Button
+                size="sm"
+                className="h-7 px-2 text-xs"
+                onClick={() => update({ verified_by_pharmacist: true })}
+              >
+                <Check /> {t.confirm}
+              </Button>
+            )}
+            {blocks && v.read_status === "unverifiable" && (
+              <Button
+                size="sm"
+                variant="outline"
+                className="h-7 px-2 text-xs"
+                onClick={() => update({ ignored: true })}
+              >
+                <EyeOff /> {t.ignore}
+              </Button>
+            )}
+            {v.ignored && (
+              <Button
+                size="sm"
+                variant="ghost"
+                className="h-7 px-2 text-xs"
+                onClick={() => update({ ignored: false })}
+              >
+                <RotateCcw /> {t.restore}
+              </Button>
+            )}
+            {v.source === "manual" && (
+              <Button
+                size="icon"
+                variant="ghost"
+                className="size-7"
+                aria-label={t.delete}
+                onClick={() => remove(v.id)}
+              >
+                <Trash2 />
+              </Button>
+            )}
+          </div>
+        </div>
+      </td>
+    </tr>
+  );
+}
+
+const COLS = ["section", "date", "vaccine", "lot", "stamp", "notes", "status"] as const;
+type Col = (typeof COLS)[number];
+const STATUS_RANK = (v: VaccinationEntry) =>
+  v.ignored
+    ? 4
+    : v.verified_by_pharmacist || !rowBlocks(v)
+      ? 3
+      : v.read_status === "unverifiable"
+        ? 0
+        : 1;
+
+/** Sort key per column; unknown dates sort by year/month only, never an invented day. */
+export function sortKey(v: VaccinationEntry, c: Col): string | number {
+  switch (c) {
+    case "section":
+      return v.page_section.toLowerCase();
+    case "date":
+      return v.date_year
+        ? v.date_year * 10000 +
+            (v.date_month ?? 0) * 100 +
+            (v.date_parsed ? Number(v.date_parsed.slice(8, 10)) : 0)
+        : Number.MAX_SAFE_INTEGER;
+    case "vaccine":
+      return v.vaccine_raw.toLowerCase();
+    case "lot":
+      return (v.lot_number ?? "").toLowerCase();
+    case "stamp":
+      return v.has_official_stamp ? 1 : 0;
+    case "notes":
+      return (v.notes ?? "").toLowerCase();
+    case "status":
+      return STATUS_RANK(v);
+  }
+}
+
+function RowsTable({ rows }: { rows: VaccinationEntry[] }) {
+  const { t } = useSession();
+  const [sort, setSort] = useState<{ col: Col; dir: 1 | -1 } | null>(null);
+  const sorted = useMemo(() => {
+    if (!sort) return rows;
+    return [...rows].sort((a, b) => {
+      const x = sortKey(a, sort.col);
+      const y = sortKey(b, sort.col);
+      return (x < y ? -1 : x > y ? 1 : 0) * sort.dir;
+    });
+  }, [rows, sort]);
+  const seen = new Map<string, VaccinationEntry>();
+  const dups = new Map<string, VaccinationEntry>();
+  for (const r of rows) {
+    const k = dupKey(r);
+    if (!k || r.ignored) continue;
+    const other = seen.get(k);
+    if (other) {
+      dups.set(r.id, other);
+      dups.set(other.id, r);
+    } else seen.set(k, r);
+  }
+  if (!rows.length) {
+    return (
+      <p className="rounded-md border border-dashed p-6 text-center text-sm text-muted-foreground">
+        {t.emptyRows}
+      </p>
+    );
+  }
+  return (
+    <div className="overflow-x-auto rounded-md border bg-card">
+      <table className="w-full min-w-[860px] text-sm">
+        <thead className="bg-muted text-left text-xs text-muted-foreground [&_th]:px-1 [&_th]:py-1 [&_th]:font-medium">
+          <tr>
+            {COLS.map((c) => {
+              const label = t[c];
+              const on = sort?.col === c;
+              return (
+                <th
+                  key={c}
+                  aria-sort={on ? (sort.dir === 1 ? "ascending" : "descending") : "none"}
+                >
+                  <button
+                    onClick={() =>
+                      setSort(on ? (sort.dir === 1 ? { col: c, dir: -1 } : null) : { col: c, dir: 1 })
+                    }
+                    title={fmt(t.sortBy, { col: label })}
+                    className={cn(
+                      "group inline-flex items-center gap-1 rounded px-1 py-1 hover:bg-background hover:text-foreground",
+                      on && "text-foreground",
+                    )}
+                  >
+                    {label}
+                    {on ? (
+                      sort.dir === 1 ? (
+                        <ArrowUp className="size-3" />
+                      ) : (
+                        <ArrowDown className="size-3" />
+                      )
+                    ) : (
+                      <ArrowUpDown className="size-3 opacity-40 group-hover:opacity-100" />
+                    )}
+                  </button>
+                </th>
+              );
+            })}
+          </tr>
+        </thead>
+        <tbody>
+          {sorted.map((r) => (
+            <Row key={r.id + r.date_raw} v={r} dup={dups.get(r.id)} />
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+export function ExtractionTable() {
+  const { t, payload, setPayload } = useSession();
+  const rows = payload.vaccinations_extracted;
+  const core = rows.filter((r) => r.in_core_scope);
+  const other = rows.filter((r) => !r.in_core_scope);
+  const addRow = () =>
+    setPayload((p) => ({
+      ...p,
+      vaccinations_extracted: [
+        ...p.vaccinations_extracted,
+        {
+          id: `man_${Date.now()}`,
+          source: "manual",
+          in_core_scope: true,
+          page_section: "—",
+          date_raw: "",
+          date_parsed: null,
+          date_year: null,
+          date_month: null,
+          date_precision: "illegible",
+          vaccine_raw: "",
+          mapped_antigens: [],
+          lot_number: null,
+          has_official_stamp: false,
+          notes: null,
+          confidence: 1,
+          read_status: "verified",
+          needs_review: false,
+          verified_by_pharmacist: true,
+          source_region: null,
+          field_regions: null,
+        },
+      ],
+    }));
+  const showBackendNote = payload.booklet_pages.length > 0 && rows.length === 0;
+  return (
+    <section className="space-y-2">
+      <Tabs defaultValue="core">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <TabsList>
+            <TabsTrigger value="core">
+              {t.vaccinations}{" "}
+              <span className="ml-1 font-mono text-xs text-muted-foreground">{core.length}</span>
+            </TabsTrigger>
+            <TabsTrigger value="other">
+              {t.otherVaccines}{" "}
+              <span className="ml-1 font-mono text-xs text-muted-foreground">{other.length}</span>
+            </TabsTrigger>
+          </TabsList>
+          <Button size="sm" variant="outline" onClick={addRow}>
+            <Plus /> {t.addRow}
+          </Button>
+        </div>
+        {showBackendNote && (
+          <p className="mt-2 rounded-md bg-info-soft p-3 text-sm text-info">{t.needsBackend}</p>
+        )}
+        <TabsContent value="core">
+          <RowsTable rows={core} />
+        </TabsContent>
+        <TabsContent value="other">
+          <RowsTable rows={other} />
+        </TabsContent>
+      </Tabs>
+    </section>
+  );
+}

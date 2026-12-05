@@ -1,0 +1,368 @@
+"use client";
+
+import { useEffect, useMemo, useRef, useState } from "react";
+import {
+  TransformComponent,
+  TransformWrapper,
+  type ReactZoomPanPinchRef,
+} from "react-zoom-pan-pinch";
+import { BookOpen, Camera, FilePlus2, Keyboard, Maximize2, Minus, Plus, Upload } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { useSession } from "@/state/useSessionStore";
+import { DEMOS, demoSession, emptySession } from "@/mocks/sampleResponses";
+import type { BookletPage, Region } from "@/types/contract";
+import { extract } from "@/lib/api";
+import { cn } from "@/lib/utils";
+
+interface Box {
+  id: string;
+  region: Region;
+  tone: "verified" | "review" | "unverifiable" | "neutral";
+}
+
+function readImage(file: File, index: number): Promise<BookletPage> {
+  const src = URL.createObjectURL(file);
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.onload = () =>
+      resolve({
+        page_index: index,
+        page_id: `page_${index}`,
+        filename: file.name,
+        width_px: img.naturalWidth,
+        height_px: img.naturalHeight,
+        rotation_deg: 0,
+        src,
+      });
+    img.onerror = () =>
+      resolve({
+        page_index: index,
+        page_id: `page_${index}`,
+        filename: file.name,
+        width_px: 1600,
+        height_px: 1200,
+        rotation_deg: 0,
+        src,
+      });
+    img.src = src;
+  });
+}
+
+export function BookletStart() {
+  const { t, load, payload } = useSession();
+  const fileRef = useRef<HTMLInputElement>(null);
+  const camRef = useRef<HTMLInputElement>(null);
+  const [drag, setDrag] = useState(false);
+
+  const onFiles = async (list: FileList | null) => {
+    if (!list?.length) return;
+    const files = Array.from(list).filter((f) => f.type.startsWith("image/"));
+    if (!files.length) return;
+    const pages = await Promise.all(files.map((f, i) => readImage(f, i)));
+    const ctx = payload.session_context;
+    const fromApi = await extract(files, ctx).catch(() => null);
+    const s = fromApi ?? emptySession(ctx.pharmacy_canton);
+    s.booklet_pages = pages.map((p, i) => ({ ...(fromApi?.booklet_pages[i] ?? p), src: p.src ?? "" }));
+    load(s);
+  };
+
+  return (
+    <div
+      onDragOver={(e) => {
+        e.preventDefault();
+        setDrag(true);
+      }}
+      onDragLeave={() => setDrag(false)}
+      onDrop={(e) => {
+        e.preventDefault();
+        setDrag(false);
+        void onFiles(e.dataTransfer.files);
+      }}
+      className={cn(
+        "flex h-full min-h-[420px] flex-col items-center justify-center gap-5 rounded-lg border-2 border-dashed border-input bg-card p-8 text-center transition-colors",
+        drag && "border-primary bg-accent",
+      )}
+    >
+      <div className="grid size-14 place-items-center rounded-full bg-accent text-accent-foreground">
+        <BookOpen className="size-7" />
+      </div>
+      <div>
+        <h2 className="text-lg font-semibold">{t.uploadTitle}</h2>
+        <p className="mt-1 text-sm text-muted-foreground">
+          {t.uploadHint}{" "}
+          <button
+            className="font-medium text-primary underline-offset-2 hover:underline"
+            onClick={() => fileRef.current?.click()}
+          >
+            {t.choose}
+          </button>
+        </p>
+      </div>
+      <div className="flex flex-wrap justify-center gap-2">
+        <Button onClick={() => fileRef.current?.click()}>
+          <Upload /> {t.chooseButton}
+        </Button>
+        <Button variant="outline" onClick={() => camRef.current?.click()}>
+          <Camera /> {t.camera}
+        </Button>
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button variant="outline">
+              <BookOpen /> {t.loadDemo}
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent>
+            {DEMOS.map((d) => (
+              <DropdownMenuItem key={d.id} onClick={() => load(demoSession(d.id))}>
+                {d.label}
+              </DropdownMenuItem>
+            ))}
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </div>
+      <div className="flex flex-wrap justify-center gap-2 border-t pt-4">
+        <Button
+          variant="ghost"
+          size="sm"
+          onClick={() => load(emptySession(payload.session_context.pharmacy_canton))}
+        >
+          <Keyboard /> {t.manual}
+        </Button>
+        <Button
+          variant="ghost"
+          size="sm"
+          onClick={() => {
+            const s = emptySession(payload.session_context.pharmacy_canton);
+            s.pharmacist_triage.history_status = "unknown_no_booklet";
+            load(s);
+          }}
+        >
+          <FilePlus2 /> {t.noBooklet}
+        </Button>
+      </div>
+      <input
+        ref={fileRef}
+        type="file"
+        accept="image/*"
+        multiple
+        hidden
+        onChange={(e) => void onFiles(e.target.files)}
+      />
+      <input
+        ref={camRef}
+        type="file"
+        accept="image/*"
+        capture="environment"
+        hidden
+        onChange={(e) => void onFiles(e.target.files)}
+      />
+    </div>
+  );
+}
+
+export function BookletViewer() {
+  const { t, payload, setPayload, activePage, setActivePage, hoveredId, selectedId, focusIds } =
+    useSession();
+  const ref = useRef<ReactZoomPanPinchRef>(null);
+  const addRef = useRef<HTMLInputElement>(null);
+  const pages = payload.booklet_pages;
+  const page = pages[activePage];
+
+  const boxes = useMemo<Box[]>(() => {
+    const out: Box[] = [];
+    const pe = payload.patient_extracted;
+    for (const f of [pe.birth_date, pe.allergies, pe.remarks]) {
+      if (f.source_region) {
+        out.push({
+          id: f.anchor_id,
+          region: f.source_region,
+          tone: f.verified_by_pharmacist ? "verified" : f.needs_review ? "review" : "neutral",
+        });
+      }
+    }
+    for (const v of payload.vaccinations_extracted) {
+      if (!v.source_region || v.ignored) continue;
+      out.push({
+        id: v.id,
+        region: v.source_region,
+        tone: v.verified_by_pharmacist
+          ? "verified"
+          : v.read_status === "unverifiable"
+            ? "unverifiable"
+            : v.needs_review
+              ? "review"
+              : "neutral",
+      });
+    }
+    return out;
+  }, [payload.patient_extracted, payload.vaccinations_extracted]);
+
+  const visible = useMemo(
+    () => boxes.filter((b) => b.region.page_index === activePage),
+    [boxes, activePage],
+  );
+
+  // Click/select: switch page then pan + zoom to the box. Hover only highlights (no camera move).
+  useEffect(() => {
+    if (!selectedId) return;
+    const box = boxes.find((b) => b.id === selectedId);
+    if (!box || box.region.page_index !== activePage) return;
+    const timer = window.setTimeout(() => {
+      const el = document.getElementById(`box-${selectedId}`);
+      if (el) {
+        ref.current?.zoomToElement(el, Math.min(3, Math.max(1.5, 0.6 / box.region.width)), 300);
+      }
+    }, 60);
+    return () => window.clearTimeout(timer);
+  }, [selectedId, activePage, boxes]);
+
+  const addPages = async (list: FileList | null) => {
+    if (!list?.length) return;
+    const start = pages.length;
+    const added = await Promise.all(Array.from(list).map((f, i) => readImage(f, start + i)));
+    setPayload((p) => ({ ...p, booklet_pages: [...p.booklet_pages, ...added] }));
+  };
+
+  if (!page) {
+    return (
+      <div className="flex h-full min-h-[320px] flex-col items-center justify-center gap-3 rounded-lg border border-dashed bg-card p-6 text-center text-sm text-muted-foreground">
+        <Keyboard className="size-6" />
+        <p>{t.sidebar_no_booklet}</p>
+        <Button variant="outline" size="sm" onClick={() => addRef.current?.click()}>
+          <Plus /> {t.addPage}
+        </Button>
+        <input
+          ref={addRef}
+          type="file"
+          accept="image/*"
+          multiple
+          hidden
+          onChange={(e) => void addPages(e.target.files)}
+        />
+      </div>
+    );
+  }
+
+  return (
+    <div className="flex h-full min-h-0 flex-col gap-2">
+      <div className="relative min-h-[320px] flex-1 overflow-hidden rounded-lg border bg-ink">
+        <TransformWrapper
+          ref={ref}
+          minScale={0.8}
+          maxScale={6}
+          centerOnInit
+          wheel={{ step: 0.0015 }}
+          doubleClick={{ mode: "zoomIn" }}
+        >
+          <TransformComponent wrapperClass="!h-full !w-full" contentClass="!w-full">
+            <div
+              className="relative w-full"
+              style={{ aspectRatio: `${page.width_px} / ${page.height_px}` }}
+            >
+              <img
+                src={page.src}
+                alt={`${t.page} ${activePage + 1}`}
+                className="absolute inset-0 size-full select-none"
+                draggable={false}
+              />
+              {visible.map((b) => {
+                const active =
+                  b.id === selectedId || b.id === hoveredId || focusIds.includes(b.id);
+                return (
+                  <div
+                    key={b.id}
+                    id={`box-${b.id}`}
+                    className={cn(
+                      "pointer-events-none absolute rounded-sm border-2 transition-all",
+                      b.tone === "verified" && "border-success/70",
+                      b.tone === "review" && "border-warning bg-warning/10",
+                      b.tone === "unverifiable" && "border-danger bg-danger/10",
+                      b.tone === "neutral" && "border-transparent",
+                      active && "border-info bg-info/15 ring-4 ring-info/30",
+                    )}
+                    style={{
+                      left: `${b.region.x * 100}%`,
+                      top: `${b.region.y * 100}%`,
+                      width: `${b.region.width * 100}%`,
+                      height: `${b.region.height * 100}%`,
+                    }}
+                  />
+                );
+              })}
+            </div>
+          </TransformComponent>
+        </TransformWrapper>
+        <div className="absolute right-2 top-2 flex flex-col gap-1">
+          <Button
+            size="icon"
+            variant="secondary"
+            aria-label={t.zoomIn}
+            onClick={() => ref.current?.zoomIn(0.6, 200)}
+          >
+            <Plus />
+          </Button>
+          <Button
+            size="icon"
+            variant="secondary"
+            aria-label={t.zoomOut}
+            onClick={() => ref.current?.zoomOut(0.6, 200)}
+          >
+            <Minus />
+          </Button>
+          <Button
+            size="icon"
+            variant="secondary"
+            aria-label={t.reset}
+            onClick={() => ref.current?.resetTransform()}
+          >
+            <Maximize2 />
+          </Button>
+        </div>
+      </div>
+      <div className="flex gap-2 overflow-x-auto pb-1">
+        {pages.map((p, i) => (
+          <button
+            key={p.page_id}
+            onClick={() => {
+              setActivePage(i);
+              ref.current?.resetTransform();
+            }}
+            className={cn(
+              "relative h-16 w-24 shrink-0 overflow-hidden rounded-md border-2 transition-colors",
+              i === activePage
+                ? "border-primary"
+                : "border-transparent opacity-70 hover:opacity-100",
+            )}
+            aria-label={`${t.page} ${i + 1}`}
+          >
+            <img src={p.src} alt="" className="size-full object-cover" />
+            <span className="absolute bottom-0.5 left-1 rounded bg-ink/80 px-1 font-mono text-[10px] text-ink-foreground">
+              {i + 1}
+            </span>
+          </button>
+        ))}
+        <button
+          onClick={() => addRef.current?.click()}
+          className="grid h-16 w-24 shrink-0 place-items-center rounded-md border-2 border-dashed text-muted-foreground hover:border-primary hover:text-primary"
+          aria-label={t.addPage}
+        >
+          <Plus className="size-5" />
+        </button>
+        <input
+          ref={addRef}
+          type="file"
+          accept="image/*"
+          multiple
+          hidden
+          onChange={(e) => void addPages(e.target.files)}
+        />
+      </div>
+    </div>
+  );
+}

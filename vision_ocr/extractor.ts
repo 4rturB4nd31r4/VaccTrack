@@ -50,18 +50,19 @@ function parseDate(raw: string | null): [DatePrecision, string | null] {
   if (!raw) return ["illegible", null];
 
   const parts = raw.trim().split(/\s*[./-]\s*|\s+/);
-  if (parts.length === 1 && YEAR.test(parts[0])) return ["year_only", null];
+  const [p0, p1, p2] = parts;
+  if (parts.length === 1 && p0 !== undefined && YEAR.test(p0)) return ["year_only", null];
 
-  if (parts.length === 2) {
-    const [month, year] = YEAR.test(parts[0]) ? [parts[1], parts[0]] : parts;
+  if (parts.length === 2 && p0 !== undefined && p1 !== undefined) {
+    const [month, year] = YEAR.test(p0) ? [p1, p0] : [p0, p1];
     const monthNumber = Number(month);
     if (YEAR.test(year) && DATE_PART.test(month) && monthNumber >= 1 && monthNumber <= 12) {
       return ["month_year", null];
     }
   }
 
-  if (parts.length === 3) {
-    const [day, month, year] = YEAR.test(parts[0]) ? [parts[2], parts[1], parts[0]] : parts;
+  if (parts.length === 3 && p0 !== undefined && p1 !== undefined && p2 !== undefined) {
+    const [day, month, year] = YEAR.test(p0) ? [p2, p1, p0] : [p0, p1, p2];
     if (YEAR.test(year) && DATE_PART.test(month) && DATE_PART.test(day)) {
       const value = `${year}-${month.padStart(2, "0")}-${day.padStart(2, "0")}`;
       if (ISO_DATE.safeParse(value).success) return ["full", value];
@@ -188,8 +189,7 @@ export async function extractBookletFromBuffer(
 imageBytes: Buffer | Uint8Array,
 options: BookletExtractionOptions = {},
 ): Promise<BookletExtractionResult | string> {
-  const bytes = new Uint8Array(imageBytes.length);
-  for (let i = 0; i < bytes.length; i++) bytes[i] = imageBytes[i];
+  const bytes = Uint8Array.from(imageBytes);
   const image = Buffer.from(bytes.buffer);
   const mediaType = detectMediaType(image);
   if (options.mediaType !== undefined && options.mediaType.trim().toLowerCase() !== mediaType) {

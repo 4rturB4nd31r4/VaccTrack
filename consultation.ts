@@ -2,7 +2,12 @@ import { randomUUID } from "node:crypto";
 import OpenAI from "openai";
 import { getCantonContext } from "./firstValidation";
 
-const openai = new OpenAI();
+let openaiClient: OpenAI | undefined;
+
+function getOpenAI(): OpenAI {
+  openaiClient ??= new OpenAI();
+  return openaiClient;
+}
 
 export type FollowUp = {
   id: string;
@@ -38,7 +43,7 @@ export async function runConsultation(
 ): Promise<ConsultationResult> {
   const cantonRules = await getCantonContext(consultation.canton);
 
-  const response = await openai.responses.create({
+  const response = await getOpenAI().responses.create({
     model: process.env.OPENAI_MODEL ?? "gpt-5.4-mini",
     store: false,
     instructions: `
