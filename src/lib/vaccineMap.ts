@@ -1,5 +1,8 @@
-// Client-side helper mapping Swiss vaccine brand names and generic labels to canonical contract antigen codes.
-// Brand names are used exclusively to interpret booklet inputs; outputs remain strictly brand-neutral.
+// Client-side helper mapping Swiss vaccine brand names and generic labels to
+// canonical contract antigen codes. The short codes are intentionally distinct:
+// d = diphtheria, T = tetanus, pa = pertussis, IPV = inactivated poliovirus.
+// The OCR layer calls the last one POLIO; booklet-session.ts converts POLIO to
+// IPV at the client/server contract boundary. These codes must never be merged.
 
 const ALIAS_GROUPS: [readonly string[], readonly string[]][] = [
   [["d", "T"], ["dT", "Td", "DiTe", "Td-pur", "Diphtérie-Tétanos", "Diphtherie-Tetanus"]],
@@ -179,5 +182,29 @@ export function inferAntigensFromLabel(raw: string): string[] | null {
   const key = normalizeKey(raw);
   if (!key) return null;
   const hit = ALIAS_MAP.get(key);
-  return hit ? [...hit] : null;
+  if (hit) return [...hit];
+
+  // OCR may return a brand together with its composition, e.g.
+  // “Boostrix® dTpa” or “Revaxis dT-IPV”. Match complete normalized aliases;
+  // this deliberately does not add IPV to plain dTpa.
+  const combined = new Set<string>();
+  for (const [antigens, aliases] of ALIAS_GROUPS) {
+    if (aliases.some((alias) => {
+      const aliasKey = normalizeKey(alias);
+      return key === aliasKey || ` ${key} `.includes(` ${aliasKey} `);
+    })) {
+      antigens.forEach((antigen) => combined.add(antigen));
+    }
+  }
+  return combined.size > 0 ? [...combined] : null;
+}
+
+/** The expected complete antigen set for a recognized label, or null if unknown. */
+export function expectedAntigensForLabel(raw: string): readonly string[] | null {
+  return inferAntigensFromLabel(raw);
+}
+
+/** Unknown labels remain editable, but cannot be confirmed until recognized. */
+export function possibleAntigensForLabel(raw: string): readonly string[] {
+  return expectedAntigensForLabel(raw) ?? SELECTABLE_ANTIGENS;
 }

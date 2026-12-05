@@ -45,6 +45,21 @@ With OpenAI, the server checks every image against the SHA-256 hashes of the ori
 
 Set `NEXT_PUBLIC_DEMO_MODE=true` and restart Next.js to use the five prepared fictional sessions. Evaluation still calls the same deterministic server engine, with no ChatGPT call. The legacy mock engine is retained only for its existing regression fixtures.
 
+### Antigen normalization and confirmation safety
+
+Vaccination labels are normalized without changing the original `vaccine_raw` transcription. The antigen codes are intentionally distinct:
+
+- `d` = diphtheria
+- `T` = tetanus
+- `pa` = pertussis (whooping cough)
+- `IPV` = inactivated poliovirus
+
+The OCR normalizer uses `POLIO` for the same poliovirus antigen; `src/server/booklet-session.ts` converts it to `IPV` at the session boundary. Therefore `T` is never treated as polio, and `POLIO`/`IPV` are not an additional tetanus or diphtheria antigen.
+
+The formulations remain separate: `dT` is diphtheria + tetanus, `dTpa` adds pertussis, `dT-IPV` adds polio, and `dTpa-IPV` contains all four. Compound OCR labels such as `Boostrix® dTpa` are recognized as dTpa, while `Boostrix Polio`, `Boostrix IPV`, `dTpa-IPV`, `Revaxis dT-IPV`, and `dT-IPV` retain IPV. Plain `dTpa` never receives IPV implicitly.
+
+Each recognized vaccine row exposes only its possible antigens in the antigen picker. Individual confirmation and **Confirm all** are blocked when the vaccine is unknown, the antigen set is empty, an antigen is outside the possible set, or the complete expected set is not present. Unknown labels remain editable for pharmacist correction but cannot be confirmed. The B3 regression tests specifically cover missing or incorrectly added IPV and the distinction between `T` and `IPV`.
+
 ## API and verification
 
 | Endpoint | Contract |
@@ -78,6 +93,8 @@ The automated suite covers the real route handlers with controlled vision respon
 - The browser keeps the session in memory and clears it on **New session**. The stateless API returns `Cache-Control: no-store`. The browser sends reviewed clinical text and triage to the local API, omitting image blobs and ignored row contents (passing only a boolean `has_ignored_entries` flag so ignoring a row marks the inferred booklet status incomplete). The deterministic engine does not interpret free-text medical notes: unresolved notes produce `info_missing` and a request to clarify them. Use only the supplied fictional records, including when entering data manually.
 
 `src/lib/dates.ts` handles Swiss date parsing and two-digit year inference (`dd.mm.yy` and `mm.yy`, without inventing a day or month). `src/lib/review.ts` provides review blockers (including requiring at least one selected vaccine), bulk confirmation (`confirmAllEntries`), wire sanitization (`toWirePayload`, omitting images, ignored rows, and frontend-only `date_inferred_from` / `ocr_confidence`), and automatic booklet status inference (`inferHistoryStatus` / `isHistoryIncomplete`). `src/server/analysis.ts` assembles the public response for the requested vaccines (`1–8`). `src/server/rules.ts` and `src/server/rules-clinical.ts` calculate decisions, using the selected workbook rows. `src/server/evidence-pack.ts` reads the actual workbooks and verifies the PDF text corpus against the original files. `vision_ocr/` handles transcription. Request types remain in `src/types/contract.ts`; the public response is in `src/types/analysis.ts`, validated by `src/lib/analysis-schema.ts`.
+
+Antigen normalization is implemented in `vision_ocr/normalizer.ts` and `src/lib/vaccineMap.ts`; confirmation compatibility is centralized in `src/lib/review.ts`. Regression coverage is in `src/test/api.test.ts`, `src/test/rules.test.ts`, and `src/test/app.test.tsx`.
 
 ### Swiss date normalization and two-digit year inference (`dd.mm.yyyy`, `dd.mm.yy`, `mm.yy`)
 

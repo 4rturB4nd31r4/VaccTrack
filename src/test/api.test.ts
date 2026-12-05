@@ -334,6 +334,31 @@ describe("native booklet API", () => {
     expect(normalizeVaccine("Trumenba").mapped_antigens).toEqual(["MENINGOCOCCAL_B"]);
     expect(normalizeVaccine("Repevax").mapped_antigens).toEqual(["DIPHTHERIA", "TETANUS", "PERTUSSIS", "POLIO"]);
     expect(normalizeVaccine("DTPa-IPV").mapped_antigens).toEqual(["DIPHTHERIA", "TETANUS", "PERTUSSIS", "POLIO"]);
+    // B3 regression: IPV must be preserved for combined dTpa-IPV products,
+    // while plain Boostrix dTpa must not acquire IPV implicitly.
+    expect(normalizeVaccine("Boostrix Polio").mapped_antigens).toEqual([
+      "DIPHTHERIA", "TETANUS", "PERTUSSIS", "POLIO",
+    ]);
+    expect(normalizeVaccine("Boostrix® dTpa").mapped_antigens).toEqual([
+      "DIPHTHERIA", "TETANUS", "PERTUSSIS",
+    ]);
+    expect(normalizeVaccine("Boostrix IPV").mapped_antigens).toEqual([
+      "DIPHTHERIA", "TETANUS", "PERTUSSIS", "POLIO",
+    ]);
+    expect(normalizeVaccine("dTpa-IPV").mapped_antigens).toEqual([
+      "DIPHTHERIA", "TETANUS", "PERTUSSIS", "POLIO",
+    ]);
+    expect(normalizeVaccine("Revaxis dT-IPV").mapped_antigens).toEqual([
+      "DIPHTHERIA", "TETANUS", "POLIO",
+    ]);
+    expect(normalizeVaccine("dT-IPV").mapped_antigens).toEqual([
+      "DIPHTHERIA", "TETANUS", "POLIO",
+    ]);
+    // The OCR layer uses POLIO; the session layer intentionally translates it
+    // to IPV for the frontend contract. The diseases are the same antigen, not
+    // an additional tetanus/diphtheria antigen.
+    expect(normalizeVaccine("Tetanus").mapped_antigens).toEqual(["TETANUS"]);
+    expect(normalizeVaccine("IPV").mapped_antigens).toEqual(["POLIO"]);
     expect(normalizeVaccine("FSME Immun").mapped_antigens).toEqual(["TBE"]);
     expect(normalizeVaccine("Influvac Tetra").mapped_antigens).toEqual(["INFLUENZA"]);
     expect(normalizeVaccine("Fluarix Tetra").mapped_antigens).toEqual(["INFLUENZA"]);

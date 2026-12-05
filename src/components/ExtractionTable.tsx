@@ -37,15 +37,16 @@ import { Textarea } from "@/components/ui/textarea";
 import { READ_LABELS, fmt } from "@/lib/i18n";
 import { OCR_COPY } from "@/lib/ocrCopy";
 import {
+  canConfirmAllEntries,
   canProceedToTriage,
   confirmAllEntries,
   getBlockers,
-  hasUnconfirmedEntries,
   isRowConfirmable,
+  isAntigenSelectionValid,
   rowBlocks,
 } from "@/lib/review";
 import { createManualRow } from "@/lib/session";
-import { inferAntigensFromLabel, SELECTABLE_ANTIGENS } from "@/lib/vaccineMap";
+import { inferAntigensFromLabel, possibleAntigensForLabel } from "@/lib/vaccineMap";
 import { cn } from "@/lib/utils";
 
 const pct = (c: number) => `${Math.round(c * 100)}%`;
@@ -289,6 +290,8 @@ function Row({ v, dup }: { v: VaccinationEntry; dup: VaccinationEntry | undefine
     }));
   };
   const blocks = rowBlocks(v);
+  const antigenValid = isAntigenSelectionValid(v);
+  const antigenOptions = possibleAntigensForLabel(v.vaccine_raw);
   const tone = v.ignored
     ? "ignored"
     : v.verified_by_pharmacist || !blocks
@@ -461,7 +464,7 @@ function Row({ v, dup }: { v: VaccinationEntry; dup: VaccinationEntry | undefine
               >
                 <p className="mb-2 text-xs font-medium text-muted-foreground">{t.antigens}</p>
                 <div className="flex flex-wrap gap-1">
-                  {SELECTABLE_ANTIGENS.map((code) => {
+                  {antigenOptions.map((code) => {
                     const selected = v.mapped_antigens.includes(code);
                     return (
                       <button
@@ -571,6 +574,9 @@ function Row({ v, dup }: { v: VaccinationEntry; dup: VaccinationEntry | undefine
           {tone === "bad" && <span className="text-[11px] text-danger">{t.illegibleHint}</span>}
           {blocks && v.review_note && (
             <span className="text-[11px] text-warning">{OCR_COPY[appLang].row}</span>
+          )}
+          {!v.ignored && !antigenValid && (
+            <span className="text-[11px] text-danger">{t.antigenMismatch}</span>
           )}
           <div className="flex flex-wrap gap-1" onClick={(e) => e.stopPropagation()}>
             {isRowConfirmable(v) && (
@@ -752,7 +758,7 @@ export function ExtractionTable() {
     clearSelection,
   } = useSession();
   const rows = payload.vaccinations_extracted;
-  const canConfirmAll = hasUnconfirmedEntries(payload);
+  const canConfirmAll = canConfirmAllEntries(payload);
   const warnings = payload.extraction_warning_codes?.map((code) => OCR_COPY[appLang][code])
     ?? payload.extraction_warnings ?? [];
   const b = getBlockers(payload, birthInput);

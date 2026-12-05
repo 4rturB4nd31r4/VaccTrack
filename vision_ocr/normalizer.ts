@@ -1,5 +1,9 @@
 /** Normalize explicit Swiss booklet labels to stable vaccine target codes. */
 
+// Semantic distinction used throughout this file:
+// DIPHTHERIA (d) ≠ TETANUS (T) ≠ PERTUSSIS (pa) ≠ POLIO (IPV).
+// POLIO is the OCR-layer name; the session wire format uses IPV.
+
 export interface VaccineNormalization {
   vaccine_raw: string | null;
   mapped_antigens: string[];
@@ -167,6 +171,27 @@ const antigensByAlias = new Map(
   ),
 );
 
+function containsAlias(label: string, alias: string): boolean {
+  return label === alias || ` ${label} `.includes(` ${alias} `);
+}
+
+function antigensForLabel(raw: string): readonly string[] | undefined {
+  const key = labelKey(raw);
+  const exact = antigensByAlias.get(key);
+  if (exact) return exact;
+
+  // OCR often preserves both the brand and its composition, e.g.
+  // “Boostrix® dTpa” or “Revaxis dT-IPV”. Combine complete aliases so that
+  // plain dTpa never gains POLIO implicitly.
+  const combined = new Set<string>();
+  for (const [antigens, aliases] of aliasesByAntigens) {
+    if (aliases.some((alias) => containsAlias(key, labelKey(alias)))) {
+      antigens.forEach((antigen) => combined.add(antigen));
+    }
+  }
+  return combined.size > 0 ? [...combined] : undefined;
+}
+
 /** Match a complete known label, keeping the original transcription intact. */
 export function normalizeVaccine(vaccineRaw: string | null): VaccineNormalization {
   if (vaccineRaw === null || /^[\p{White_Space}\u001c-\u001f]*$/u.test(vaccineRaw)) {
@@ -178,7 +203,7 @@ export function normalizeVaccine(vaccineRaw: string | null): VaccineNormalizatio
     };
   }
 
-  const antigens = antigensByAlias.get(labelKey(vaccineRaw));
+  const antigens = antigensForLabel(vaccineRaw);
   if (antigens === undefined) {
     return {
       vaccine_raw: vaccineRaw,

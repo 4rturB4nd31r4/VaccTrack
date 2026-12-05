@@ -14,10 +14,11 @@ import {
   emptyTriage,
   getBlockers,
   inferHistoryStatus,
+  isAntigenSelectionValid,
   toWirePayload,
 } from "@/lib/review";
 import { emptySession } from "@/lib/session";
-import { inferAntigensFromLabel } from "@/lib/vaccineMap";
+import { inferAntigensFromLabel, matchesVaccineEntry } from "@/lib/vaccineMap";
 import { mockAnalysis, mockEvaluate } from "@/mocks/mockEngine";
 import { DEMOS, demoSession } from "@/mocks/sampleResponses";
 
@@ -48,6 +49,44 @@ describe("Swiss date entry", () => {
     expect(maskSwissDate("1106")).toBe("11.06");
     expect(maskSwissDate("11061948")).toBe("11.06.1948");
     expect(maskSwissDate("11.06.19489")).toBe("11.06.1948");
+  });
+});
+
+describe("Vaccine antigen validation", () => {
+  it("keeps tetanus, diphtheria, pertussis, and polio/IPV semantically separate", () => {
+    expect(inferAntigensFromLabel("Tetanus")).toEqual(["T"]);
+    expect(inferAntigensFromLabel("Polio")).toEqual(["IPV"]);
+    expect(inferAntigensFromLabel("IPV")).toEqual(["IPV"]);
+    expect(inferAntigensFromLabel("dT")).toEqual(["d", "T"]);
+    expect(inferAntigensFromLabel("dTpa")).toEqual(["d", "T", "pa"]);
+    expect(inferAntigensFromLabel("dTpa")).not.toContain("IPV");
+    expect(inferAntigensFromLabel("dTpa-IPV")).toEqual(["d", "T", "pa", "IPV"]);
+    expect(inferAntigensFromLabel("dT-IPV")).toEqual(["d", "T", "IPV"]);
+  });
+
+  it("does not treat T or IPV as interchangeable when matching a vaccine", () => {
+    expect(matchesVaccineEntry({ mapped_antigens: ["T"] }, "dt_dtpa")).toBe(true);
+    expect(matchesVaccineEntry({ mapped_antigens: ["IPV"] }, "dt_dtpa")).toBe(false);
+    expect(matchesVaccineEntry({ mapped_antigens: ["T"] }, "fsme")).toBe(false);
+  });
+
+  it("keeps the B3 IPV distinction between dTpa and dTpa-IPV products", () => {
+    expect(isAntigenSelectionValid({
+      vaccine_raw: "Boostrix® dTpa",
+      mapped_antigens: ["d", "T", "pa"],
+    })).toBe(true);
+    expect(isAntigenSelectionValid({
+      vaccine_raw: "Boostrix® dTpa",
+      mapped_antigens: ["d", "T", "pa", "IPV"],
+    })).toBe(false);
+    expect(isAntigenSelectionValid({
+      vaccine_raw: "Boostrix Polio",
+      mapped_antigens: ["d", "T", "pa", "IPV"],
+    })).toBe(true);
+    expect(isAntigenSelectionValid({
+      vaccine_raw: "dTpa-IPV",
+      mapped_antigens: ["d", "T", "pa"],
+    })).toBe(false);
   });
 });
 

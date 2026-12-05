@@ -440,6 +440,50 @@ describe("VaccineNavigatorApp UI flow", () => {
     expect(nextBtn).toBeEnabled();
   });
 
+  it("blocks individual and bulk confirmation when B3 has an IPV mismatch", async () => {
+    const qc = new QueryClient();
+    const copy = DICTS.de;
+    const Wrapper = () => {
+      const { load } = useSession();
+      useEffect(() => {
+        const s = demoSession("B3");
+        s.patient_extracted = {
+          ...s.patient_extracted,
+          birth_date: { ...s.patient_extracted.birth_date, verified_by_pharmacist: true },
+          allergies: { ...s.patient_extracted.allergies, verified_by_pharmacist: true },
+          remarks: { ...s.patient_extracted.remarks, verified_by_pharmacist: true },
+        };
+        s.vaccinations_extracted = s.vaccinations_extracted.map((v) =>
+          v.id === "b3_vac_03"
+            ? {
+                ...v,
+                vaccine_raw: "Boostrix® dTpa",
+                mapped_antigens: ["d", "T", "pa", "IPV"],
+                verified_by_pharmacist: false,
+              }
+            : { ...v, verified_by_pharmacist: true },
+        );
+        load(s);
+      }, [load]);
+      return <ExtractionTable />;
+    };
+
+    render(
+      <QueryClientProvider client={qc}>
+        <SessionProvider>
+          <TooltipProvider>
+            <Wrapper />
+          </TooltipProvider>
+        </SessionProvider>
+      </QueryClientProvider>,
+    );
+
+    const row = (await screen.findByDisplayValue("Boostrix® dTpa")).closest("tr")!;
+    expect(within(row).queryByRole("button", { name: copy.confirm })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: copy.confirmAll })).toBeDisabled();
+    expect(within(row).getByText(/Antigene passen nicht/i)).toBeInTheDocument();
+  });
+
   it("keeps triage defaults as Not asked and vaccines all selected, and switches triage with All No / All Not asked", async () => {
     const qc = new QueryClient();
     const copy = DICTS.de;

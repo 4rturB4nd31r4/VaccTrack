@@ -5,18 +5,28 @@ import type {
   VaccineSessionPayload,
 } from "@/types/contract";
 import { parseSwissDate } from "./dates";
+import { expectedAntigensForLabel } from "./vaccineMap";
 
 const PATIENT_FIELD_KEYS = ["birth_date", "allergies", "remarks"] as const;
 
 /** A row still blocks evaluation when it needs review and the pharmacist neither confirmed nor ignored it. */
 export function rowBlocks(v: VaccinationEntry): boolean {
   if (v.ignored) return false;
+  if (!isAntigenSelectionValid(v)) return true;
   return (v.needs_review || v.read_status !== "verified" ||
     v.date_precision !== "full" || v.mapped_antigens.length === 0) && !v.verified_by_pharmacist;
 }
 
+export function isAntigenSelectionValid(v: Pick<VaccinationEntry, "vaccine_raw" | "mapped_antigens">): boolean {
+  const expected = expectedAntigensForLabel(v.vaccine_raw);
+  if (!expected || expected.length === 0 || v.mapped_antigens.length !== expected.length) return false;
+  const selected = new Set(v.mapped_antigens);
+  return expected.every((antigen) => selected.has(antigen)) && selected.size === expected.length;
+}
+
 export function isRowConfirmable(v: VaccinationEntry): boolean {
-  return !v.ignored && !v.verified_by_pharmacist && Boolean(v.vaccine_raw.trim() || v.date_raw.trim());
+  return !v.ignored && !v.verified_by_pharmacist &&
+    Boolean(v.vaccine_raw.trim() || v.date_raw.trim()) && isAntigenSelectionValid(v);
 }
 
 export function hasUnconfirmedEntries(p: VaccineSessionPayload): boolean {
@@ -24,7 +34,14 @@ export function hasUnconfirmedEntries(p: VaccineSessionPayload): boolean {
     const field = p.patient_extracted[key];
     return field.needs_review && !field.verified_by_pharmacist;
   });
-  return hasFlaggedPatient || p.vaccinations_extracted.some(isRowConfirmable);
+  return hasFlaggedPatient || p.vaccinations_extracted.some((row) =>
+    !row.ignored && (!isAntigenSelectionValid(row) || isRowConfirmable(row)),
+  );
+}
+
+export function canConfirmAllEntries(p: VaccineSessionPayload): boolean {
+  const activeRows = p.vaccinations_extracted.filter((row) => !row.ignored);
+  return activeRows.every(isAntigenSelectionValid) && hasUnconfirmedEntries(p);
 }
 
 export function confirmAllEntries(p: VaccineSessionPayload): VaccineSessionPayload {
