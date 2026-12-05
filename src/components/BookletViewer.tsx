@@ -182,7 +182,7 @@ export function BookletViewer() {
         out.push({
           id: f.anchor_id,
           region: f.source_region,
-          tone: f.verified_by_pharmacist ? "verified" : f.needs_review ? "review" : "neutral",
+          tone: f.needs_review && !f.verified_by_pharmacist ? "review" : "neutral",
         });
       }
     }
@@ -272,8 +272,8 @@ export function BookletViewer() {
                 draggable={false}
               />
               {visible.map((b) => {
-                const active =
-                  b.id === selectedId || b.id === hoveredId || focusIds.includes(b.id);
+                const activeId = hoveredId ?? selectedId;
+                const active = focusIds.length > 0 ? focusIds.includes(b.id) : b.id === activeId;
                 return (
                   <div
                     key={b.id}

@@ -47,8 +47,10 @@ function PatientField({
   error?: string | null;
   multiline?: boolean;
 }) {
-  const { t, setHoveredId, select, selectedId, setPayload } = useSession();
+  const { t, hoveredId, setHoveredId, select, selectedId, setPayload } = useSession();
   const flagged = f.needs_review && !f.verified_by_pharmacist;
+  const activeId = hoveredId ?? selectedId;
+  const isActive = activeId === f.anchor_id;
   const confirm = () =>
     setPayload((p) => {
       const key = (["birth_date", "allergies", "remarks"] as const).find(
@@ -72,11 +74,11 @@ function PatientField({
     <div
       onMouseEnter={() => setHoveredId(f.anchor_id)}
       onMouseLeave={() => setHoveredId(null)}
-      onFocus={() => f.source_region && select(f.anchor_id)}
+      onFocus={() => select(f.source_region ? f.anchor_id : null)}
       className={cn(
         "rounded-md border p-2.5 transition-colors",
         flagged && "border-warning bg-warning-soft",
-        selectedId === f.anchor_id && "border-info",
+        isActive && "border-info",
       )}
     >
       <div className="mb-1 flex items-center justify-between gap-2">
@@ -218,7 +220,8 @@ function Row({ v, dup }: { v: VaccinationEntry; dup: VaccinationEntry | undefine
       : v.read_status === "unverifiable"
         ? "bad"
         : "review";
-  const active = selectedId === v.id || hoveredId === v.id || focusIds.includes(v.id);
+  const activeId = hoveredId ?? selectedId;
+  const active = focusIds.length > 0 ? focusIds.includes(v.id) : activeId === v.id;
   const precisionNote =
     v.date_precision === "year_only"
       ? t.yearOnly
@@ -232,7 +235,8 @@ function Row({ v, dup }: { v: VaccinationEntry; dup: VaccinationEntry | undefine
     <tr
       onMouseEnter={() => setHoveredId(v.id)}
       onMouseLeave={() => setHoveredId(null)}
-      onClick={() => v.source_region && select(v.id)}
+      onFocus={() => select(v.source_region ? v.id : null)}
+      onClick={() => select(v.source_region ? v.id : null)}
       className={cn(
         "border-b align-top transition-colors [&>td]:px-2 [&>td]:py-2",
         tone === "review" && "bg-warning-soft shadow-[inset_3px_0_0_var(--warning)]",

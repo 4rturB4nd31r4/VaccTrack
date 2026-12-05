@@ -6,6 +6,7 @@ import { SessionProvider, useSession } from "@/state/useSessionStore";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { useEffect } from "react";
+import { BookletViewer } from "@/components/BookletViewer";
 import { ExtractionTable, PatientPanel } from "@/components/ExtractionTable";
 import { TriagePanel } from "@/components/TriagePanel";
 import { VerdictDashboard } from "@/components/VerdictDashboard";
@@ -28,6 +29,7 @@ function DemoHarness({ id }: { id: "B1" | "B2" | "B3" | "B4" | "B5" }) {
   if (view === "verdict") return <VerdictDashboard />;
   return (
     <>
+      <BookletViewer />
       <PatientPanel />
       <ExtractionTable />
       <TriagePanel />
@@ -81,5 +83,48 @@ describe("VaccineNavigatorApp UI flow", () => {
     expect(
       await screen.findByText(/Ihr Impfstatus im Überblick|Your vaccination status at a glance/),
     ).toBeInTheDocument();
+  });
+
+  it("highlights at most one active blue region on the booklet when hovering another row after selecting Allergies", async () => {
+    const qc = new QueryClient();
+    render(
+      <QueryClientProvider client={qc}>
+        <SessionProvider>
+          <TooltipProvider>
+            <DemoHarness id="B2" />
+          </TooltipProvider>
+        </SessionProvider>
+      </QueryClientProvider>,
+    );
+
+    const tdInput = await screen.findByDisplayValue("Td-pur");
+    const allergiesBox = document.getElementById("box-patient_allergies");
+    const tdPurBox = document.getElementById("box-b2_vac_03");
+    expect(allergiesBox).not.toBeNull();
+    expect(tdPurBox).not.toBeNull();
+
+    // Focus Allergies -> only Allergies is highlighted in blue
+    const textareas = document.querySelectorAll("textarea");
+    const allergiesTextarea = textareas[0];
+    expect(allergiesTextarea).toBeDefined();
+    if (allergiesTextarea) fireEvent.focus(allergiesTextarea);
+
+    expect(allergiesBox?.className).toContain("border-info");
+    expect(tdPurBox?.className).not.toContain("border-info");
+
+    // Hover Td-pur row -> only Td-pur is highlighted in blue (not both Allergies and Td-pur)
+    const tdRow = tdInput.closest("tr");
+    expect(tdRow).not.toBeNull();
+    if (tdRow) fireEvent.mouseEnter(tdRow);
+
+    expect(tdPurBox?.className).toContain("border-info");
+    expect(allergiesBox?.className).not.toContain("border-info");
+
+    // Focus Td-pur input -> selection moves from Allergies to Td-pur
+    fireEvent.focus(tdInput);
+    if (tdRow) fireEvent.mouseLeave(tdRow);
+
+    expect(tdPurBox?.className).toContain("border-info");
+    expect(allergiesBox?.className).not.toContain("border-info");
   });
 });
