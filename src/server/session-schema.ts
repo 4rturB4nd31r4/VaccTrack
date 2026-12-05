@@ -88,6 +88,9 @@ export const sessionSchema = z.object({
     source_region: region.nullable(),
     field_regions: z.record(z.string().max(40), region).nullable(),
     ignored: z.boolean().optional(),
+    review_note: text.optional(),
   }).refine((row) => (row.date_precision === "full") === (row.date_parsed !== null)))
     .max(300),
+  extraction_warnings: z.array(text).max(100).optional(),
+  extraction_warning_codes: z.array(z.enum(["page", "noDoses", "birth"])).max(100).optional(),
 }) satisfies z.ZodType<VaccineSessionPayload>;

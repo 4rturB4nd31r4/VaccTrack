@@ -1,7 +1,8 @@
 "use client";
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import type { EvaluationResponse, Lang, Region, VaccineSessionPayload } from "@/types/contract";
+import type { Lang, Region, VaccineSessionPayload } from "@/types/contract";
+import type { AnalysisResponse } from "@/types/analysis";
 import { emptySession } from "@/lib/session";
 import { formatSwissDate } from "@/lib/dates";
 import { DICTS, type Dict } from "@/lib/i18n";
@@ -17,7 +18,7 @@ interface Store {
   setBirthInput: (s: string) => void;
   started: boolean;
   setStarted: (b: boolean) => void;
-  evaluation: EvaluationResponse | null;
+  evaluation: AnalysisResponse | null;
   runEvaluation: (session?: VaccineSessionPayload) => Promise<void>;
   evaluationPending: boolean;
   evaluationError: ApiErrorCode | null;
@@ -50,7 +51,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const [payload, setP] = useState<VaccineSessionPayload>(() => emptySession());
   const [birthInput, setBirthInput] = useState("");
   const [started, setStarted] = useState(false);
-  const [evaluation, setEvaluation] = useState<EvaluationResponse | null>(null);
+  const [evaluation, setEvaluation] = useState<AnalysisResponse | null>(null);
   const [view, setCurrentView] = useState<View>("review");
   const [evaluationPending, setEvaluationPending] = useState(false);
   const [evaluationError, setEvaluationError] = useState<ApiErrorCode | null>(null);
@@ -73,7 +74,9 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     setEvaluationError(null);
   }, []);
   const setPayload = useCallback((fn: (p: VaccineSessionPayload) => VaccineSessionPayload) => {
-    if (evaluationRequest.current) cancelEvaluation();
+    cancelEvaluation();
+    setEvaluation(null);
+    setCurrentView("review");
     setP(fn);
   }, [cancelEvaluation]);
   const setView = useCallback((next: View) => {
@@ -88,6 +91,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     setEvaluation(null);
     setEvaluationError(null);
     setEvaluationPending(true);
+    setCurrentView(view === "patient" ? "patient" : "verdict");
     try {
       const result = await evaluate(session, controller.signal);
       if (controller.signal.aborted) return;
@@ -105,7 +109,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 
   const setAppLang = useCallback((language: Lang) => {
     if (language === appLang) return;
-    const next = { ...payload, session_context: { ...payload.session_context, app_language: language } };
+    const next = { ...payload, session_context: { ...payload.session_context, app_language: language, patient_language: language } };
     setP(next);
     if (view !== "review" || evaluationPending) void runEvaluation(next);
   }, [appLang, evaluationPending, payload, runEvaluation, view]);
@@ -131,6 +135,9 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   }, [cancelEvaluation]);
 
   const importBooklet = useCallback(async (files: File[], append = false, canton = payload.session_context.pharmacy_canton) => {
+    cancelEvaluation();
+    setEvaluation(null);
+    setCurrentView("review");
     extractionRequest.current?.abort();
     const controller = new AbortController();
     extractionRequest.current = controller;
@@ -172,7 +179,16 @@ export function SessionProvider({ children }: { children: ReactNode }) {
           const added = incoming[key];
           if (!existing.value) return added.value || added.needs_review ? added : existing;
           if (added.value && added.value !== existing.value) {
-            return { ...existing, needs_review: true, verified_by_pharmacist: false, read_status: "needs_review" as const };
+            return {
+              ...existing,
+              // A new page may add a clinically relevant detail. Keep both readings until reviewed.
+              value: key === "birth_date" ? existing.value : `${existing.value}\n${added.value}`,
+              confidence: Math.min(existing.confidence, added.confidence),
+              source_region: key === "birth_date" ? existing.source_region : null,
+              needs_review: true,
+              verified_by_pharmacist: false,
+              read_status: "needs_review" as const,
+            };
           }
           return existing;
         };
@@ -214,7 +230,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         setExtractionPending(false);
       }
     }
-  }, [birthInput, fictionalDataConfirmed, load, payload]);
+  }, [birthInput, cancelEvaluation, fictionalDataConfirmed, load, payload]);
 
   const reset = useCallback(() => {
     cancelEvaluation();

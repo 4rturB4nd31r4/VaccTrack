@@ -1,5 +1,7 @@
 "use client";
 
+import { REQUIRED_VACCINES } from "@/types/analysis";
+
 import { useState } from "react";
 import { AlertTriangle, Check, ChevronsUpDown, Loader2, ScanSearch } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -198,7 +200,7 @@ export function TriagePanel() {
             {LANGS.map((l) => (
               <button
                 key={l}
-                onClick={() => setCtx({ patient_language: l })}
+                onClick={() => setCtx({ app_language: l, patient_language: l })}
                 className={cn(
                   "flex-1 rounded px-2 py-1.5 text-xs font-semibold uppercase",
                   ctx.patient_language === l
@@ -299,10 +301,12 @@ export function TriagePanel() {
         </h3>
         <div className="flex flex-wrap gap-1.5">
           {CORE_VACCINES.map((k) => {
-            const on = ctx.requested_vaccines.includes(k);
+            const mandatory = REQUIRED_VACCINES.includes(k);
+            const on = mandatory || ctx.requested_vaccines.includes(k);
             return (
               <button
                 key={k}
+                disabled={mandatory}
                 onClick={() =>
                   setCtx({
                     requested_vaccines: on

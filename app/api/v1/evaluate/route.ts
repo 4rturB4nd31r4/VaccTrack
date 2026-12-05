@@ -3,7 +3,7 @@ import { sessionSchema } from "@/server/session-schema";
 import { runConsultation } from "../../../../consultation";
 
 export const runtime = "nodejs";
-export const maxDuration = 30;
+export const maxDuration = 120;
 
 export async function POST(request: Request): Promise<Response> {
   return runApi(request, new ApiError("evaluation_failed", 500), async (signal, measure) => {
@@ -16,9 +16,9 @@ export async function POST(request: Request): Promise<Response> {
     if (!checked.success) throw new ApiError("invalid_session", 400);
     const start = performance.now();
     try {
-      return runConsultation(checked.data);
+      return await runConsultation(checked.data, signal);
     } finally {
       measure("evaluation", start);
     }
-  });
+  }, 115_000);
 }

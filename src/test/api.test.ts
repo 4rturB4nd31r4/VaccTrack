@@ -3,8 +3,10 @@ import { readFile, readdir } from "node:fs/promises";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { POST as evaluate } from "../../app/api/v1/evaluate/route";
 import { POST as extract } from "../../app/api/v1/extract/route";
-import type { EvaluationResponse, VaccineSessionPayload } from "@/types/contract";
+import type { VaccineSessionPayload } from "@/types/contract";
+import type { AnalysisResponse } from "@/types/analysis";
 import { isBundledBookletImage } from "../../vision_ocr/bundledImages";
+import { responsesFixture, copyFromRequest } from "./evaluation-fixture";
 
 const origin = "http://localhost:3000";
 const localVision = "http://127.0.0.1:8080/v1/chat/completions";
@@ -125,16 +127,23 @@ describe("native booklet API", () => {
       verified_by_pharmacist: true,
     });
     second.ignored = true;
+    vi.stubEnv("OPENAI_API_KEY", "test-evaluation-key");
+    vi.stubEnv("OPENAI_EVALUATION_MODEL", "test-evaluation-model");
+    const evaluationProvider = vi.fn(async (_url: unknown, init: RequestInit) => Response.json(responsesFixture(copyFromRequest(init))));
+    vi.stubGlobal("fetch", evaluationProvider);
     const reviewed = await evaluate(evaluationRequest(session));
     expect(reviewed.status).toBe(200);
     expect(reviewed.headers.get("Server-Timing")).toMatch(/evaluation;dur=\d+\.\d/);
-    const result = await reviewed.json() as EvaluationResponse;
-    expect(result.vaccine_assessments.map(({ vaccine_key }) => vaccine_key)).toEqual(
-      expect.arrayContaining(["influenza", "covid19", "fsme", "herpes_zoster", "dt_dtpa", "pneumococcal"]),
+    const result = await reviewed.json() as AnalysisResponse;
+    expect(result.vaccines.map(({ id }) => id)).toEqual(
+      expect.arrayContaining(["influenza", "covid19", "fsme", "herpes_zoster", "dtp", "pneumococcal"]),
     );
-    expect(result.patient_explainer.language).toBe("de");
-    expect(result.patient_explainer.headline).toBeTruthy();
+    expect(result.language).toBe("fr");
+    expect(result.vaccines.every((vaccine) => vaccine.patient_explainer.length > 0)).toBe(true);
     expect(provider).toHaveBeenCalledTimes(2);
+    expect(evaluationProvider).toHaveBeenCalledTimes(1);
+    expect(String(evaluationProvider.mock.calls[0]?.[0])).toBe("https://api.openai.com/v1/responses");
+    expect(result.vaccines.every(({ next_dose_date }) => next_dose_date === null)).toBe(true);
   });
 
   it("requires fictional data consent before contacting local vision", async () => {

@@ -1,4 +1,6 @@
-import type { EvaluationResponse, Lang, VaccineSessionPayload } from "@/types/contract";
+import type { Lang, VaccineSessionPayload } from "@/types/contract";
+import type { AnalysisResponse } from "@/types/analysis";
+import { analysisResponseSchema } from "./analysis-schema";
 import { toWirePayload } from "./review";
 
 export const usingMock = process.env.NEXT_PUBLIC_DEMO_MODE === "true";
@@ -14,6 +16,11 @@ export type ApiErrorCode =
   | "invalid_session"
   | "review_required"
   | "evaluation_failed"
+  | "evaluation_not_configured"
+  | "evaluation_provider_failed"
+  | "evaluation_invalid_response"
+  | "evaluation_refused"
+  | "evidence_unavailable"
   | "demo_upload_unavailable"
   | "network_error";
 
@@ -34,6 +41,11 @@ const ERROR_CODES: ReadonlySet<string> = new Set<ApiErrorCode>([
   "invalid_session",
   "review_required",
   "evaluation_failed",
+  "evaluation_not_configured",
+  "evaluation_provider_failed",
+  "evaluation_invalid_response",
+  "evaluation_refused",
+  "evidence_unavailable",
   "demo_upload_unavailable",
   "network_error",
 ]);
@@ -42,10 +54,10 @@ export function errorCode(error: unknown): ApiErrorCode {
   return error instanceof ApiError ? error.code : "network_error";
 }
 
-async function json<T>(path: string, init: RequestInit, fallback: ApiErrorCode): Promise<T> {
+async function json<T>(path: string, init: RequestInit, fallback: ApiErrorCode, timeoutMs = 45_000): Promise<T> {
   const timeout = new AbortController();
   const abort = () => timeout.abort();
-  const timer = setTimeout(abort, 45_000);
+  const timer = setTimeout(abort, timeoutMs);
   if (init.signal?.aborted) abort();
   init.signal?.addEventListener("abort", abort, { once: true });
   try {
@@ -97,16 +109,15 @@ export async function extract(
 export async function evaluate(
   session: VaccineSessionPayload,
   signal?: AbortSignal,
-): Promise<EvaluationResponse> {
+): Promise<AnalysisResponse> {
   const wire = toWirePayload(session);
-  if (usingMock) {
-    const { mockEvaluate } = await import("@/mocks/mockEngine");
-    return mockEvaluate(wire);
-  }
-  return json("/api/v1/evaluate", {
+  const response = await json("/api/v1/evaluate", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(wire),
     signal,
-  }, "evaluation_failed");
+  }, "evaluation_failed", 120_000);
+  const checked = analysisResponseSchema.safeParse(response);
+  if (!checked.success) throw new ApiError("evaluation_invalid_response");
+  return checked.data;
 }

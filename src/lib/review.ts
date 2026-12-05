@@ -47,10 +47,11 @@ export function emptyTriage(): PharmacistTriage {
   };
 }
 
-/** Payload as sent to /evaluate: ignored rows dropped, frontend-only fields stripped. */
+/** Keep reviewed clinical text and its uncertainty; omit images and explicitly ignored rows. */
 export function toWirePayload(p: VaccineSessionPayload): VaccineSessionPayload {
   const hadIgnoredRows = p.vaccinations_extracted.some((row) => row.ignored);
   return {
+    ...p,
     session_context: p.session_context,
     pharmacist_triage: {
       ...p.pharmacist_triage,
@@ -58,14 +59,10 @@ export function toWirePayload(p: VaccineSessionPayload): VaccineSessionPayload {
         ? "partial_booklet"
         : p.pharmacist_triage.history_status,
     },
-    patient_extracted: {
-      ...p.patient_extracted,
-      allergies: { ...p.patient_extracted.allergies, value: null },
-      remarks: { ...p.patient_extracted.remarks, value: null },
-    },
+    patient_extracted: p.patient_extracted,
     booklet_pages: p.booklet_pages.map(({ src: _src, ...rest }) => rest),
     vaccinations_extracted: p.vaccinations_extracted
       .filter((v) => !v.ignored)
-      .map(({ ignored: _ignored, review_note: _reviewNote, ...rest }) => ({ ...rest, notes: null, lot_number: null })),
+      .map(({ ignored: _ignored, ...rest }) => rest),
   };
 }

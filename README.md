@@ -6,7 +6,7 @@ Pharmacy-counter decision support for Swiss pharmacists (**GSK × START Hack Lea
 
 - **Fixed reference date ("today"):** `2026-12-05`
 - **Official data freeze:** `2026-12-02` (`GSK_Data_Pack/`)
-- **Vaccines evaluated (8):** `influenza`, `covid19`, `fsme`, `herpes_zoster`, `dt_dtpa`, `pneumococcal`, `meningococcal`, `rsv`
+- **Required response vaccines (6):** `influenza`, `covid19`, `fsme`, `herpes_zoster`, `dtp`, `pneumococcal`. `meningococcal` and `rsv` are included when selected. The internal OCR/session key `dt_dtpa` maps to response ID `dtp`.
 - **Bonus booklet vaccines** (MMR, Hepatitis A/B, HPV, travel vaccines): extracted with `in_core_scope: false` and shown in a secondary tab.
 
 ## Local setup
@@ -33,7 +33,7 @@ With OpenAI, the server checks every image against the SHA-256 hashes of the ori
 
 1. Confirm that the pages contain only fictional data and choose a sample booklet, upload pages from `GSK_Data_Pack/03_Vaccination_booklets`, or photograph a printed sample when using local OCR. Local OCR accepts JPEG and PNG files. OpenAI accepts the 12 original JPEGs only.
 2. Compare the extracted rows with the side-by-side images. Correct, confirm or ignore marked entries. Select the **pharmacy's** canton and complete the relevant triage.
-3. Run the evaluation, open the calculation and source panels, and select **Show to patient** for a printable summary. The interface and patient language can be set independently.
+3. Run the evaluation, open the calculation and source panels, and select **Show to patient** for a printable summary. The selected language applies to the response and Patient Mode.
 4. For a production smoke test, start the built app from the repository root.
 
    ```bash
@@ -42,15 +42,15 @@ With OpenAI, the server checks every image against the SHA-256 hashes of the ori
 
    In a second terminal, run `node test-api.mjs`. It uploads the original pages of B1–B5 and prints the extracted vaccine labels, dates, review flags, and timings. Run `LANGUAGE=fr node test-api.mjs` to repeat with French output. The script measures HTTP time and omits human review time.
 
-Set `NEXT_PUBLIC_DEMO_MODE=true` and restart Next.js to use the five prepared demo sessions and the old demo engine explicitly.
+Set `NEXT_PUBLIC_DEMO_MODE=true` and restart Next.js to use the five prepared fictional sessions. Evaluation still calls the same deterministic server engine, with no ChatGPT call. The legacy mock engine is retained only for its existing regression fixtures.
 
 ## API and verification
 
 | Endpoint | Contract |
 | --- | --- |
 | `POST /api/v1/extract` | Multipart `images` (1–6), `pharmacy_canton` (may be empty), `app_language`, `patient_language`, `fictional_data_confirmed=true`. Returns a `VaccineSessionPayload` with page dimensions, review flags and locations when available. |
-| `POST /api/v1/evaluate` | Validated `VaccineSessionPayload`. Returns vaccine status, pharmacy permission, OKP eligibility, follow-up questions, sources, calculation traces and patient summary. |
-| `GET /api/v1/health` | Reports the frozen data date and whether the OCR configuration is valid. |
+| `POST /api/v1/evaluate` | Validated `VaccineSessionPayload`. Returns the exact `AnalysisResponse`: `language`, `patient_summary` and `vaccines`. Each vaccine has separate clinical and pharmacy decisions, OKP 2027 coverage, calculation steps, exact source excerpts and its patient explanation. |
+| `GET /api/v1/health` | Reports the frozen data date, `ocr_configured`, `evaluation_engine: "deterministic"` and `editorial_configured`. |
 | `POST /api/validate`, `POST /api/complete` | Retired. Return HTTP 410 and direct callers to the versioned API. |
 
 Extraction has a 25-second provider deadline and a 27-second API deadline. Both API steps report server duration in `Server-Timing`. Model speed, upload time and human review determine the elapsed time at the pharmacy counter.
@@ -62,7 +62,7 @@ npm run lint
 npm run build
 ```
 
-The automated suite covers the real route handlers with controlled vision responses, the OpenAI payload, and the original-image restriction. The 58 tests, lint, typecheck, and production build passed. OCR accuracy and counter timing still require verification with a configured provider and human review.
+The suite covers actual route handlers, the Responses SDK with controlled HTTP replies, exact JSON shape, immutable decisions, mandatory medical referral, incomplete dates, all 26 canton filters, source integrity, cancellation and UI review → Analyse → cards → Patient Mode. Provider accuracy and latency require a separately configured live service; automated tests make no real OpenAI calls.
 
 ## CASE coverage
 
@@ -73,7 +73,35 @@ The automated suite covers the real route handlers with controlled vision respon
 ## Rules and privacy
 
 - Clinical indications, canton permissions and OKP criteria are evaluated in TypeScript against the frozen sources. The age and vaccine status reference date is 5 December 2026. The pharmacy billing assessment concerns the changes effective 1 January 2027.
-- The cantonal table covers 26 cantons and eight vaccines. The source panels keep official PDF excerpts in their original language and cite the frozen workbook cells for cantonal entries, with links to the underlying source. Complex or unresolved conditions return an explicit verification state and a source to check.
-- The browser keeps the session in memory and clears it on **New session**. The stateless API returns `Cache-Control: no-store`. Evaluation omits image blobs, patient free-text notes and lot numbers. Use only the supplied fictional records, including when entering data manually.
+- The cantonal table covers 26 cantons and eight vaccines. The source panels keep exact original-language PDF excerpts (or a complete original page when an excerpt cannot be located) and selected-canton workbook cells. Source titles and `version_date` are taken from `04_Sources_metadata.xlsx`. Complex or unresolved conditions return an explicit verification state and a source to check.
+- The browser keeps the session in memory and clears it on **New session**. The stateless API returns `Cache-Control: no-store`. The browser sends reviewed clinical text and triage to the local API, omitting image blobs and ignored rows. Ignoring a row marks the history incomplete. The deterministic engine does not interpret free-text medical notes: unresolved notes produce `info_missing` and a request to clarify them. Use only the supplied fictional records, including when entering data manually.
 
-``src/server/rules.ts`` orchestrates evaluation, ``src/server/rules-clinical.ts`` applies the clinical schedules, and ``src/server/sources.ts`` attaches the frozen source citations. ``vision_ocr/`` handles transcription and normalization. The shared request and response types live in ``src/types/contract.ts``.
+`src/server/analysis.ts` assembles the public response. `src/server/rules.ts` and `src/server/rules-clinical.ts` calculate decisions, using the selected workbook rows. `src/server/evidence-pack.ts` reads the actual workbooks and verifies the PDF text corpus against the original files. `vision_ocr/` handles transcription. Request types remain in `src/types/contract.ts`; the public response is in `src/types/analysis.ts`, validated by `src/lib/analysis-schema.ts`.
+
+## Deterministic analysis and language assistance
+
+All status values, dates, calculation facts, cantonal permissions, OKP flags and source metadata are calculated before any LLM call. Pregnancy, immunodeficiency, age below the applicable minimum, and unknown/incomplete history force `pharmacy_permission.status = "doctor_needed"`, even with a prescription. An explicit cantonal prohibition remains `not_allowed` unless a mandatory medical-referral condition takes precedence.
+
+Missing dates, uncertain readings, source conflicts, missing/unreviewed rules and unresolved clinical notes produce `status = "info_missing"`, an explicit “Ich weiß es nicht” / “Je ne sais pas” (also EN/IT), and where to check. Dates are never inferred from a year-only reading. `next_dose_date` is an exact ISO date only when established; `Immediate` means a documented schedule is due now and does **not** grant pharmacy permission. Otherwise it is `null`.
+
+The four-status contract has no separate `not_recommended` value: when the documented criteria establish that no dose is currently indicated, the response uses `up_to_date` and the action text explicitly explains the absence of indication; it does not assert undocumented doses. `insurance_okp_2027.covered_without_rx = false` means coverage **without a prescription is not confirmed**, not that all reimbursement is impossible. The text distinguishes the applicable case and future effective date.
+
+Optional ChatGPT assistance uses the [Responses API with Structured Outputs](https://developers.openai.com/api/docs/guides/structured-outputs), `store: false`, no tools, and no retries. Set server-only variables in `.env.local` (see `.env.example`):
+
+```dotenv
+OPENAI_API_KEY=
+OPENAI_EVALUATION_MODEL=
+```
+
+Choose a model available to your account that supports Responses and Structured Outputs. The model receives only approved, already-localized wording alternatives for `action_summary`, `calculation.steps` and `patient_explainer`. Its schema contains no decision fields; returned prose must exactly match an approved alternative. This prevents changed intervals, diagnoses, brands or contradictory reassurance from entering through text. The server copies these three text fields explicitly and keeps all other data immutable. Missing configuration, refusal, invalid wording or service failure preserves the localized deterministic response. The optional language request has a 20-second deadline.
+
+## Maintaining the frozen sources
+
+The PDF corpus is checked in; production does not need Poppler. Runtime reads `02_Cantonal_table.xlsx` and `04_Sources_metadata.xlsx`, filters the selected canton, resolves source metadata, and verifies hashes of the corresponding PDFs in `01_Official_documents`. Images and presentation slides are not clinical rule sources.
+
+```bash
+npm run evidence:check
+npm run evidence:generate
+```
+
+These maintenance commands require `pdftotext` (Poppler). After replacing a source, review the extraction, page selection and deterministic rules. `src/server/rules-manifest.ts` pins the source revisions approved for those rules and is intentionally **not** updated by the generator. New or missing revisions produce `info_missing` until the rules and manifest are reviewed together. No patient information is written to disk or persisted by the application.

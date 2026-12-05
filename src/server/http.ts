@@ -20,13 +20,14 @@ export async function runApi(
   request: Request,
   fallback: ApiError,
   run: (signal: AbortSignal, measure: (name: string, since: number) => void) => Promise<unknown>,
+  deadlineMs = REQUEST_DEADLINE_MS,
 ): Promise<Response> {
   const start = performance.now();
   const phases: Record<string, number> = {};
   const measure = (name: string, since: number) => { phases[name] = performance.now() - since; };
   const timeout = new AbortController();
   const signal = AbortSignal.any([request.signal, timeout.signal]);
-  const timer = setTimeout(() => timeout.abort(), REQUEST_DEADLINE_MS);
+  const timer = setTimeout(() => timeout.abort(), deadlineMs);
   let abort: () => void = () => {};
   try {
     const interrupted = new Promise<never>((_, reject) => {

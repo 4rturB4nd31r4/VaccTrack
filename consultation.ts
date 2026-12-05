@@ -1,9 +1,12 @@
 import { rowBlocks } from "@/lib/review";
 import { ApiError } from "@/server/http";
-import { evaluateSession } from "@/server/rules";
-import type { EvaluationResponse, VaccineSessionPayload } from "@/types/contract";
+import { writeAnalysisCopy } from "@/server/gpt-evaluation";
+import { computeAnalysis } from "@/server/analysis";
+import { toWirePayload } from "@/lib/review";
+import type { AnalysisResponse } from "@/types/analysis";
+import type { VaccineSessionPayload } from "@/types/contract";
 
-export function runConsultation(session: VaccineSessionPayload): EvaluationResponse {
+export async function runConsultation(session: VaccineSessionPayload, signal?: AbortSignal): Promise<AnalysisResponse> {
   const birth = session.patient_extracted.birth_date;
   const unconfirmedBirth = (birth.needs_review || birth.read_status !== "verified") && !birth.verified_by_pharmacist;
   const rows = session.vaccinations_extracted.filter((row) => !row.ignored);
@@ -14,7 +17,7 @@ export function runConsultation(session: VaccineSessionPayload): EvaluationRespo
   const history = triage.history_status === "from_booklet" && session.vaccinations_extracted.some(
     (row) => row.source === "ocr" && row.ignored,
   ) ? "partial_booklet" : triage.history_status;
-  return evaluateSession({
+  const clean = toWirePayload({
     ...session,
     session_context: {
       ...session.session_context,
@@ -23,4 +26,7 @@ export function runConsultation(session: VaccineSessionPayload): EvaluationRespo
     pharmacist_triage: { ...triage, history_status: history },
     vaccinations_extracted: rows,
   });
+  const decision = computeAnalysis(clean);
+  if (process.env.NEXT_PUBLIC_DEMO_MODE === "true") return decision;
+  return writeAnalysisCopy(decision, signal);
 }

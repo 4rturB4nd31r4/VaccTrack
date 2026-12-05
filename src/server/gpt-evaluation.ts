@@ -1,0 +1,74 @@
+import OpenAI from "openai";
+import { zodTextFormat } from "openai/helpers/zod";
+import { analysisText } from "@/lib/analysis-copy";
+import type { AnalysisResponse } from "@/types/analysis";
+import { EVALUATION_INSTRUCTIONS } from "./evaluation-prompt";
+import { modelEvaluationSchema, type ModelEvaluation } from "./evaluation-schema";
+import { ApiError } from "./http";
+
+export { modelEvaluationSchema } from "./evaluation-schema";
+
+export function evaluationConfiguration(): { apiKey: string; model: string } {
+  const apiKey = process.env.OPENAI_API_KEY?.trim();
+  const model = process.env.OPENAI_EVALUATION_MODEL?.trim();
+  if (!apiKey || !model) throw new ApiError("evaluation_not_configured", 503);
+  return { apiKey, model };
+}
+
+/** Equivalent reviewed wording; the LLM cannot add a medical claim, even in prose. */
+export function editorialChoices(analysis: AnalysisResponse) {
+  const lang = analysis.language;
+  return analysis.vaccines.map((vaccine) => ({
+    id: vaccine.id,
+    action_summary: [vaccine.action_summary, `${analysisText(lang, "actionLead")} ${vaccine.action_summary}`],
+    calculation_steps: vaccine.calculation.steps.map((step) => [step, `${analysisText(lang, "calculationLead")} ${step}`]),
+    patient_explainer: [vaccine.patient_explainer, `${analysisText(lang, "patientLead")} ${vaccine.patient_explainer}`],
+  }));
+}
+
+export function applyEditorialCopy(analysis: AnalysisResponse, input: unknown): AnalysisResponse | null {
+  const checked = modelEvaluationSchema.safeParse(input);
+  if (!checked.success) return null;
+  const model: ModelEvaluation = checked.data;
+  const options = editorialChoices(analysis);
+  if (model.vaccines.length !== analysis.vaccines.length || new Set(model.vaccines.map((v) => v.id)).size !== model.vaccines.length) return null;
+  for (const entry of model.vaccines) {
+    const allowed = options.find((item) => item.id === entry.id);
+    if (!allowed || !allowed.action_summary.includes(entry.action_summary) ||
+        !allowed.patient_explainer.includes(entry.patient_explainer) ||
+        entry.calculation.steps.length !== allowed.calculation_steps.length ||
+        entry.calculation.steps.some((step, index) => !allowed.calculation_steps[index]!.includes(step))) return null;
+  }
+  return {
+    ...analysis,
+    vaccines: analysis.vaccines.map((vaccine) => {
+      const text = model.vaccines.find((entry) => entry.id === vaccine.id)!;
+      return { ...vaccine, action_summary: text.action_summary, patient_explainer: text.patient_explainer,
+        calculation: { ...vaccine.calculation, steps: text.calculation.steps } };
+    }),
+  };
+}
+
+/** Optional editorial enrichment. Its failure never replaces the deterministic decision. */
+export async function writeAnalysisCopy(analysis: AnalysisResponse, signal?: AbortSignal): Promise<AnalysisResponse> {
+  if (signal?.aborted) throw new ApiError("request_timeout", 504);
+  let config: { apiKey: string; model: string };
+  try { config = evaluationConfiguration(); } catch { return analysis; }
+  const client = new OpenAI({ apiKey: config.apiKey, baseURL: "https://api.openai.com/v1", timeout: 20_000, maxRetries: 0 });
+  try {
+    const response = await client.responses.parse({
+      model: config.model,
+      store: false,
+      instructions: EVALUATION_INSTRUCTIONS,
+      input: [{ role: "user", content: JSON.stringify({ language: analysis.language, approved_wordings: editorialChoices(analysis) }) }],
+      text: { format: zodTextFormat(modelEvaluationSchema, "vaccination_wording") },
+      max_output_tokens: 10000,
+    }, { signal });
+    if (signal?.aborted) throw new ApiError("request_timeout", 504);
+    if (response.status !== "completed" || !response.output_parsed) return analysis;
+    return applyEditorialCopy(analysis, response.output_parsed) ?? analysis;
+  } catch {
+    if (signal?.aborted) throw new ApiError("request_timeout", 504);
+    return analysis;
+  }
+}

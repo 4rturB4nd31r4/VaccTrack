@@ -126,7 +126,10 @@ function followUpText(lang: Lang, field: TriageBoolField): string {
   return DICTS[lang][`q_${field}`];
 }
 
-export function evaluateSession(payload: VaccineSessionPayload): EvaluationResponse {
+export function evaluateSession(
+  payload: VaccineSessionPayload,
+  workbookRules?: Partial<Record<VaccineKey, CantonRule>>,
+): EvaluationResponse {
   const ctx = payload.session_context;
   const { reference_date: ref, pharmacy_canton: canton, app_language: lang } = ctx;
   const triage = payload.pharmacist_triage;
@@ -140,7 +143,7 @@ export function evaluateSession(payload: VaccineSessionPayload): EvaluationRespo
   const clinicalRisk = triage.has_chronic_condition === true || triage.risk_conditions.length > 0;
 
   function evaluateVaccine(key: VaccineKey): VaccineAssessment {
-    const rule = CANTONS[canton]?.rules[key];
+    const rule = workbookRules ? workbookRules[key] : CANTONS[canton]?.rules[key];
     const matched = rows.filter((row) => matchesVaccine(row, key));
     const doses = birth === null ? [] : [...new Map(matched
       .filter((row) => confirmedDose(row, birth, ref))
