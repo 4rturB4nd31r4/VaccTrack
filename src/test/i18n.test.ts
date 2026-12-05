@@ -31,6 +31,8 @@ describe("dictionaries", () => {
     expect(DICTS.fr.q_is_pregnant).toContain("\u202f?");
     expect(DICTS.fr.illegibleHint).toContain("\u202f:");
     expect(DICTS.fr.footerAuthors).toContain("\u202f:");
+    expect(DICTS.fr.allNotAsked).toContain("\u202f:");
+    expect(DICTS.fr.allNo).toContain("\u202f:");
   });
   it("does not mention OpenAI in any UI dictionary", () => {
     for (const l of LANGS) {

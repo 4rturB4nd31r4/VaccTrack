@@ -1,11 +1,49 @@
 import type { PharmacistTriage, VaccinationEntry, VaccineSessionPayload } from "@/types/contract";
 import { parseSwissDate } from "./dates";
 
+const PATIENT_FIELD_KEYS = ["birth_date", "allergies", "remarks"] as const;
+
 /** A row still blocks evaluation when it needs review and the pharmacist neither confirmed nor ignored it. */
 export function rowBlocks(v: VaccinationEntry): boolean {
   if (v.ignored) return false;
   return (v.needs_review || v.read_status !== "verified" ||
     v.date_precision !== "full" || v.mapped_antigens.length === 0) && !v.verified_by_pharmacist;
+}
+
+export function isRowConfirmable(v: VaccinationEntry): boolean {
+  return !v.ignored && !v.verified_by_pharmacist && Boolean(v.vaccine_raw.trim() || v.date_raw.trim());
+}
+
+export function hasUnconfirmedEntries(p: VaccineSessionPayload): boolean {
+  const hasFlaggedPatient = PATIENT_FIELD_KEYS.some((key) => {
+    const field = p.patient_extracted[key];
+    return field.needs_review && !field.verified_by_pharmacist;
+  });
+  return hasFlaggedPatient || p.vaccinations_extracted.some(isRowConfirmable);
+}
+
+export function confirmAllEntries(p: VaccineSessionPayload): VaccineSessionPayload {
+  const verifyField = <K extends (typeof PATIENT_FIELD_KEYS)[number]>(
+    field: VaccineSessionPayload["patient_extracted"][K],
+  ): VaccineSessionPayload["patient_extracted"][K] => ({
+    ...field,
+    verified_by_pharmacist: true,
+    read_status: "verified",
+    needs_review: false,
+  });
+
+  return {
+    ...p,
+    patient_extracted: {
+      ...p.patient_extracted,
+      birth_date: verifyField(p.patient_extracted.birth_date),
+      allergies: verifyField(p.patient_extracted.allergies),
+      remarks: verifyField(p.patient_extracted.remarks),
+    },
+    vaccinations_extracted: p.vaccinations_extracted.map((v) =>
+      isRowConfirmable(v) ? { ...v, verified_by_pharmacist: true } : v,
+    ),
+  };
 }
 
 export interface Blockers {

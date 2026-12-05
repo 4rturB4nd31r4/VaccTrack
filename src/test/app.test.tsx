@@ -358,4 +358,140 @@ describe("VaccineNavigatorApp UI flow", () => {
     expect(dobScale).toBeGreaterThan(2);
     expect(dobScale).toBeLessThanOrEqual(3);
   });
+
+  it("confirms both patient fields and vaccinations with Confirm all, while preserving ignored rows", async () => {
+    const qc = new QueryClient();
+    const copy = DICTS.de;
+    const Wrapper = () => {
+      const { load } = useSession();
+      useEffect(() => {
+        const s = demoSession("B3");
+        s.patient_extracted.birth_date = {
+          ...s.patient_extracted.birth_date,
+          needs_review: true,
+          read_status: "needs_review",
+          verified_by_pharmacist: false,
+        };
+        s.patient_extracted.allergies = {
+          ...s.patient_extracted.allergies,
+          needs_review: true,
+          read_status: "needs_review",
+          verified_by_pharmacist: false,
+        };
+        // Ignore the first row to verify Confirm all does not un-ignore it
+        s.vaccinations_extracted = s.vaccinations_extracted.map((v, i) =>
+          i === 0 ? { ...v, ignored: true } : v,
+        );
+        load(s);
+      }, [load]);
+      return (
+        <>
+          <PatientPanel />
+          <ExtractionTable />
+          <TriagePanel />
+        </>
+      );
+    };
+
+    render(
+      <QueryClientProvider client={qc}>
+        <SessionProvider>
+          <TooltipProvider>
+            <Wrapper />
+          </TooltipProvider>
+        </SessionProvider>
+      </QueryClientProvider>,
+    );
+
+    const confirmAllBtn = await screen.findByRole("button", { name: copy.confirmAll });
+    const analyseBtn = screen.getByRole("button", { name: copy.evaluate });
+    expect(confirmAllBtn).toBeEnabled();
+    expect(analyseBtn).toBeDisabled();
+    expect(screen.getAllByRole("button", { name: copy.confirm }).length).toBeGreaterThan(2);
+
+    fireEvent.click(confirmAllBtn);
+
+    expect(confirmAllBtn).toBeDisabled();
+    expect(screen.queryByRole("button", { name: copy.confirm })).not.toBeInTheDocument();
+    // Ignored row stays ignored (Restore button still shown)
+    expect(screen.getByRole("button", { name: copy.restore })).toBeInTheDocument();
+    expect(analyseBtn).toBeEnabled();
+  });
+
+  it("keeps triage defaults as Not asked and vaccines all selected, and switches triage with All No / All Not asked", async () => {
+    const qc = new QueryClient();
+    const copy = DICTS.de;
+    render(
+      <QueryClientProvider client={qc}>
+        <SessionProvider>
+          <TooltipProvider>
+            <DemoHarness id="B2" />
+          </TooltipProvider>
+        </SessionProvider>
+      </QueryClientProvider>,
+    );
+
+    await screen.findByDisplayValue("Td-pur");
+
+    // Default: all 9 tri-state questions are "Not asked", prescription is "No"
+    const allNotAskedBtn = screen.getByRole("button", { name: copy.allNotAsked });
+    const allNoBtn = screen.getByRole("button", { name: copy.allNo });
+    expect(allNotAskedBtn).toBeDisabled();
+    expect(allNoBtn).toBeEnabled();
+
+    const pregnantGroup = screen.getByRole("radiogroup", { name: copy.q_is_pregnant });
+    const prescriptionGroup = screen.getByRole("radiogroup", { name: copy.q_has_medical_prescription });
+    expect(within(pregnantGroup).getByRole("radio", { name: copy.notAsked })).toHaveAttribute(
+      "aria-checked",
+      "true",
+    );
+    expect(within(prescriptionGroup).getByRole("radio", { name: copy.no })).toHaveAttribute(
+      "aria-checked",
+      "true",
+    );
+
+    // Default: all 8 core vaccines to check remain selected
+    const requestedHeading = screen.getByText(copy.requested);
+    const vaccineChips = requestedHeading.parentElement?.querySelectorAll("button") ?? [];
+    expect(vaccineChips).toHaveLength(8);
+    for (const chip of vaccineChips) {
+      expect(chip.className).toContain("bg-ink");
+    }
+
+    // Select Yes on chronic condition + prescription, then click All No -> everything switches to No
+    const chronicGroup = screen.getByRole("radiogroup", { name: copy.q_has_chronic_condition });
+    fireEvent.click(within(chronicGroup).getByRole("radio", { name: copy.yes }));
+    fireEvent.click(within(prescriptionGroup).getByRole("radio", { name: copy.yes }));
+    expect(screen.getByText(`${copy.riskConditions}:`)).toBeInTheDocument();
+
+    fireEvent.click(allNoBtn);
+    expect(allNoBtn).toBeDisabled();
+    expect(allNotAskedBtn).toBeEnabled();
+    expect(screen.queryByText(`${copy.riskConditions}:`)).not.toBeInTheDocument();
+    expect(within(pregnantGroup).getByRole("radio", { name: copy.no })).toHaveAttribute(
+      "aria-checked",
+      "true",
+    );
+    expect(within(chronicGroup).getByRole("radio", { name: copy.no })).toHaveAttribute(
+      "aria-checked",
+      "true",
+    );
+    expect(within(prescriptionGroup).getByRole("radio", { name: copy.no })).toHaveAttribute(
+      "aria-checked",
+      "true",
+    );
+
+    // Click All Not asked -> restores all tri-state clinical questions to Not asked
+    fireEvent.click(allNotAskedBtn);
+    expect(allNotAskedBtn).toBeDisabled();
+    expect(allNoBtn).toBeEnabled();
+    expect(within(pregnantGroup).getByRole("radio", { name: copy.notAsked })).toHaveAttribute(
+      "aria-checked",
+      "true",
+    );
+    expect(within(chronicGroup).getByRole("radio", { name: copy.notAsked })).toHaveAttribute(
+      "aria-checked",
+      "true",
+    );
+  });
 });

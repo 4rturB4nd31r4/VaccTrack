@@ -6,6 +6,7 @@ import {
   ArrowUp,
   ArrowUpDown,
   Check,
+  CheckCheck,
   EyeOff,
   Lock,
   Merge,
@@ -24,7 +25,7 @@ import { formatSwissDate, maskSwissDate, parseRawDate, parseSwissDate } from "@/
 import { Textarea } from "@/components/ui/textarea";
 import { READ_LABELS, fmt } from "@/lib/i18n";
 import { OCR_COPY } from "@/lib/ocrCopy";
-import { rowBlocks } from "@/lib/review";
+import { confirmAllEntries, hasUnconfirmedEntries, isRowConfirmable, rowBlocks } from "@/lib/review";
 import { inferAntigensFromLabel } from "@/lib/vaccineMap";
 import { cn } from "@/lib/utils";
 
@@ -392,7 +393,7 @@ function Row({ v, dup }: { v: VaccinationEntry; dup: VaccinationEntry | undefine
             <span className="text-[11px] text-warning">{OCR_COPY[appLang].row}</span>
           )}
           <div className="flex flex-wrap gap-1" onClick={(e) => e.stopPropagation()}>
-            {!v.ignored && !v.verified_by_pharmacist && (v.vaccine_raw.trim() || v.date_raw.trim()) && (
+            {isRowConfirmable(v) && (
               <Button
                 size="sm"
                 className="h-7 px-2 text-xs"
@@ -555,6 +556,7 @@ function RowsTable({ rows }: { rows: VaccinationEntry[] }) {
 export function ExtractionTable() {
   const { t, appLang, payload, setPayload, selectedId, selectionOrigin, selectionSeq } = useSession();
   const rows = payload.vaccinations_extracted;
+  const canConfirmAll = hasUnconfirmedEntries(payload);
   const warnings = payload.extraction_warning_codes?.map((code) => OCR_COPY[appLang][code])
     ?? payload.extraction_warnings ?? [];
 
@@ -612,9 +614,19 @@ export function ExtractionTable() {
             {rows.length}
           </span>
         </h2>
-        <Button size="sm" variant="outline" onClick={addRow}>
-          <Plus /> {t.addRow}
-        </Button>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            size="sm"
+            variant="secondary"
+            disabled={!canConfirmAll}
+            onClick={() => setPayload(confirmAllEntries)}
+          >
+            <CheckCheck /> {t.confirmAll}
+          </Button>
+          <Button size="sm" variant="outline" onClick={addRow}>
+            <Plus /> {t.addRow}
+          </Button>
+        </div>
       </div>
       <RowsTable rows={rows} />
     </section>
