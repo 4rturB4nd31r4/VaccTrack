@@ -2,6 +2,113 @@
 
 Pharmacy-counter decision support for Swiss pharmacists (**GSK × START Hack League Zurich 2026**). A pharmacist uploads or photographs a patient's paper vaccination booklet, reviews extracted entries with bounding-box highlighting, completes tri-state clinical triage, and receives per-vaccine clinical, cantonal-legal, and OKP reimbursement verdicts alongside a brand-neutral plain-language Patient Mode (`DE` / `FR` / `EN` / `IT`).
 
+## User journey
+
+Amazon.ia guides the pharmacist from reviewing a vaccination booklet to explaining the results to the patient. The workflow keeps the original records visible so the pharmacist can check the information before analysing it.
+
+```mermaid
+flowchart TD
+    START["Start a consultation and choose the language"] --> BOOKLET["Add a vaccination booklet, load a sample or enter records manually"]
+    BOOKLET --> REVIEW["Review and confirm patient details and vaccination records"]
+    REVIEW -->|Next| TRIAGE["Confirm the pharmacy canton and answer health questions"]
+    TRIAGE --> SELECT["Choose which vaccines to check"]
+    SELECT -->|Analyse| RESULTS["Review the results for each vaccine"]
+    RESULTS --> DETAILS["Check dose timing, pharmacy eligibility, coverage and supporting sources"]
+    DETAILS -->|Information needs clarification| REVIEW
+    DETAILS -->|Show to patient| PATIENT["Explain the results using the patient summary"]
+    PATIENT --> PRINT["Print or save the summary as a PDF"]
+```
+
+For each selected vaccine, the pharmacist can see whether a dose is indicated, when it may be due, and whether it can be administered in a pharmacy in the chosen canton. Coverage information and supporting sources help explain the result. When information is missing, the application highlights what needs clarification rather than presenting an unsupported conclusion.
+
+The pharmacist can return to the records or triage, update the information and run the analysis again. The patient summary uses plain language in the selected language and can be printed or saved for the patient.
+
+## Technical workflow
+
+The Next.js application serves both the React interface and the API routes. The browser holds the active session in memory. The backend performs OCR orchestration, request validation, evidence loading and deterministic evaluation; optional language assistance runs only after the decisions are complete.
+
+### 1. OCR and review
+
+Uploaded images are validated before transcription. The API normalizes dates and antigens while preserving confidence scores and image coordinates for review. Prepared samples and manual entry skip the OCR request.
+
+```mermaid
+sequenceDiagram
+    participant UI as Browser
+    participant API as API
+    participant OCR as Vision model
+
+    UI->>API: POST /api/v1/extract
+    API->>API: Validate images and consent
+    API->>OCR: Request transcription
+    OCR-->>API: Readings and image regions
+    API->>API: Normalize extracted data
+    API-->>UI: VaccineSessionPayload
+    UI->>UI: Pharmacist reviews records
+```
+
+### 2. Deterministic evaluation
+
+After review and triage, **Analyse** submits the structured session without image blobs or ignored row contents. The backend loads the selected canton and vaccine rules, resolves source metadata and checks approved document revisions. It calculates clinical decisions, supported dates, pharmacy permissions and OKP coverage.
+
+```mermaid
+sequenceDiagram
+    participant UI as Browser
+    participant API as API
+    participant Rules as Rules engine
+
+    UI->>API: POST /api/v1/evaluate
+    API->>API: Validate session and review
+    alt Invalid input
+        API-->>UI: Error with inputs preserved
+    else Valid input
+        API->>Rules: computeAnalysis(session)
+        Rules->>Rules: Load and verify evidence
+        Rules->>Rules: Apply clinical and canton rules
+        Rules-->>API: Decisions and sources
+    end
+```
+
+The evidence comes from `02_Cantonal_table.xlsx`, `04_Sources_metadata.xlsx` and verified excerpts from `01_Official_documents`. Missing evidence or unresolved information produces explicit uncertainty where a conclusion cannot be supported.
+
+### 3. Wording and results
+
+Optional ChatGPT assistance receives only approved wording alternatives in the selected language. Its output is validated before use. If the service fails or returns unsupported text, the API keeps the deterministic wording.
+
+```mermaid
+sequenceDiagram
+    participant UI as Browser
+    participant API as API
+    participant LLM as ChatGPT
+
+    opt Language assistance enabled
+        API->>LLM: Approved wording choices
+        LLM-->>API: Structured text selections
+        API->>API: Validate or keep original text
+    end
+    API-->>UI: AnalysisResponse
+    UI->>UI: Validate response schema
+    UI->>UI: Display vaccine cards
+    UI->>UI: Patient summary and print
+```
+
+Language assistance is skipped in demo mode or without configuration. Responses use `Cache-Control: no-store`. Editing the session invalidates outdated results so the pharmacist can analyse the updated information.
+
+### Data and responsibility boundaries
+
+| Stage | Main implementation | Responsibility |
+| --- | --- | --- |
+| Session and navigation | [useSessionStore.tsx](src/state/useSessionStore.tsx), [api.ts](src/lib/api.ts) | Keep reviewed inputs in memory, submit requests, cancel outdated analyses and validate the response before displaying it. |
+| OCR | [extract route](app/api/v1/extract/route.ts), [vision_ocr](vision_ocr/), [booklet-session.ts](src/server/booklet-session.ts) | Validate images, request transcription, normalize readings and preserve uncertainty and image coordinates for review. |
+| Evaluation entry point | [evaluate route](app/api/v1/evaluate/route.ts), [consultation.ts](consultation.ts) | Validate the session and review state, sanitize inputs and orchestrate analysis followed by optional text assistance. |
+| Evidence retrieval | [evidence-pack.ts](src/server/evidence-pack.ts), [rules-manifest.ts](src/server/rules-manifest.ts) | Filter `02_Cantonal_table.xlsx`, resolve `04_Sources_metadata.xlsx`, and verify the extracted PDF evidence against `01_Official_documents` and approved revisions. |
+| Decision calculation | [analysis.ts](src/server/analysis.ts), [analysis-core.ts](src/lib/analysis-core.ts), [rules.ts](src/server/rules.ts), [rules-clinical.ts](src/server/rules-clinical.ts) | Apply implemented rules to the reviewed history and triage, keeping clinical indication, pharmacy permission and coverage separate. Attach calculations and exact source references. |
+| Optional wording | [gpt-evaluation.ts](src/server/gpt-evaluation.ts) | Use Structured Outputs to select approved wording. Update only the decision headline, calculation text and patient explanation; preserve calculated facts. |
+| Presentation | [VerdictDashboard.tsx](src/components/VerdictDashboard.tsx), [PatientExplainer.tsx](src/components/PatientExplainer.tsx) | Display one card per selected vaccine and a localized, printable patient summary. |
+
+**The two model calls have different inputs and authority.** The vision provider receives booklet images for transcription. The optional editorial model receives approved wording alternatives, not the booklet images or the complete evidence pack. It cannot determine vaccine eligibility, calculate dose dates or change cantonal permissions.
+
+**Failure handling preserves the distinction between errors and uncertainty.** Invalid requests or unresolved review blockers return an API error. A valid request with insufficient clinical information or missing approved evidence returns an explicit unknown decision where a conclusion cannot be supported. Editorial failures fall back to deterministic text. The application does not persist patient sessions to a database or write patient data to disk.
+
 ## Reference Dates & Scope
 
 - **Fixed reference date ("today"):** `2026-12-05`
