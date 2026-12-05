@@ -74,8 +74,11 @@ function PatientField({
   return (
     <div
       id={`panel-${f.anchor_id}`}
+      data-selectable-id={f.anchor_id}
       onMouseEnter={() => setHoveredId(f.anchor_id)}
-      onMouseLeave={() => setHoveredId(null)}
+      onMouseLeave={() => {
+        if (hoveredId === f.anchor_id) setHoveredId(null);
+      }}
       onFocus={() => select(f.source_region ? f.anchor_id : null)}
       className={cn(
         "rounded-md border p-2.5 transition-colors",
@@ -127,7 +130,7 @@ function PatientField({
 }
 
 export function PatientPanel() {
-  const { t, payload, setPayload, birthInput, setBirthInput, selectedId, selectionOrigin, selectionSeq } =
+  const { t, payload, setPayload, birthInput, setBirthInput, setHoveredId, selectedId, selectionOrigin, selectionSeq } =
     useSession();
   const pe = payload.patient_extracted;
   const iso = parseSwissDate(birthInput);
@@ -166,7 +169,7 @@ export function PatientPanel() {
           <Lock className="size-3 shrink-0" /> {t.privacy}
         </p>
       </div>
-      <div className="grid gap-2 sm:grid-cols-3">
+      <div className="grid gap-2 sm:grid-cols-3" onMouseLeave={() => setHoveredId(null)}>
         <PatientField
           label={t.birthDate}
           f={pe.birth_date}
@@ -213,6 +216,9 @@ function Row({ v, dup }: { v: VaccinationEntry; dup: VaccinationEntry | undefine
   const { t, appLang, setPayload, setHoveredId, select, selectedId, hoveredId, focusIds } =
     useSession();
   const [dateDraft, setDateDraft] = useState(v.date_raw);
+  useEffect(() => {
+    setDateDraft(v.date_raw);
+  }, [v.date_raw]);
   const update = (patch: Partial<VaccinationEntry>) =>
     setPayload((p) => ({
       ...p,
@@ -220,11 +226,14 @@ function Row({ v, dup }: { v: VaccinationEntry; dup: VaccinationEntry | undefine
         r.id === v.id ? { ...r, ...patch } : r,
       ),
     }));
-  const remove = (id: string) =>
+  const remove = (id: string) => {
+    if (selectedId === id) select(null);
+    if (hoveredId === id) setHoveredId(null);
     setPayload((p) => ({
       ...p,
       vaccinations_extracted: p.vaccinations_extracted.filter((r) => r.id !== id),
     }));
+  };
   const blocks = rowBlocks(v);
   const tone = v.ignored
     ? "ignored"
@@ -247,8 +256,11 @@ function Row({ v, dup }: { v: VaccinationEntry; dup: VaccinationEntry | undefine
   return (
     <tr
       id={`panel-${v.id}`}
+      data-selectable-id={v.id}
       onMouseEnter={() => setHoveredId(v.id)}
-      onMouseLeave={() => setHoveredId(null)}
+      onMouseLeave={() => {
+        if (hoveredId === v.id) setHoveredId(null);
+      }}
       onFocus={() => select(v.source_region ? v.id : null)}
       onClick={() => select(v.source_region ? v.id : null)}
       className={cn(
@@ -407,7 +419,11 @@ function Row({ v, dup }: { v: VaccinationEntry; dup: VaccinationEntry | undefine
                 size="sm"
                 variant="outline"
                 className="h-7 px-2 text-xs"
-                onClick={() => update({ ignored: true })}
+                onClick={() => {
+                  if (selectedId === v.id) select(null);
+                  if (hoveredId === v.id) setHoveredId(null);
+                  update({ ignored: true });
+                }}
               >
                 <EyeOff /> {t.ignore}
               </Button>
@@ -476,7 +492,7 @@ export function sortKey(v: VaccinationEntry, c: Col): string | number {
 }
 
 function RowsTable({ rows }: { rows: VaccinationEntry[] }) {
-  const { t } = useSession();
+  const { t, setHoveredId } = useSession();
   const [sort, setSort] = useState<{ col: Col; dir: 1 | -1 } | null>(null);
   const sorted = useMemo(() => {
     if (!sort) return rows;
@@ -543,9 +559,9 @@ function RowsTable({ rows }: { rows: VaccinationEntry[] }) {
             })}
           </tr>
         </thead>
-        <tbody>
+        <tbody onMouseLeave={() => setHoveredId(null)}>
           {sorted.map((r) => (
-            <Row key={r.id + r.date_raw} v={r} dup={dups.get(r.id)} />
+            <Row key={r.id} v={r} dup={dups.get(r.id)} />
           ))}
         </tbody>
       </table>
@@ -554,7 +570,7 @@ function RowsTable({ rows }: { rows: VaccinationEntry[] }) {
 }
 
 export function ExtractionTable() {
-  const { t, appLang, payload, setPayload, selectedId, selectionOrigin, selectionSeq } = useSession();
+  const { t, appLang, payload, setPayload, selectedId, selectionOrigin, selectionSeq, clearSelection } = useSession();
   const rows = payload.vaccinations_extracted;
   const canConfirmAll = hasUnconfirmedEntries(payload);
   const warnings = payload.extraction_warning_codes?.map((code) => OCR_COPY[appLang][code])
@@ -619,7 +635,10 @@ export function ExtractionTable() {
             size="sm"
             variant="secondary"
             disabled={!canConfirmAll}
-            onClick={() => setPayload(confirmAllEntries)}
+            onClick={() => {
+              clearSelection();
+              setPayload(confirmAllEntries);
+            }}
           >
             <CheckCheck /> {t.confirmAll}
           </Button>

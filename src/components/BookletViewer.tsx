@@ -17,6 +17,8 @@ import {
 import { useSession } from "@/state/useSessionStore";
 import { emptySession } from "@/lib/session";
 import { BOOKLET_SAMPLES } from "@/lib/bookletSamples";
+import { matchesVaccineEntry } from "@/lib/vaccineMap";
+import { vaccineKey } from "@/types/analysis";
 import type { Region } from "@/types/contract";
 import { usingMock } from "@/lib/api";
 import { cn } from "@/lib/utils";
@@ -218,6 +220,8 @@ export function BookletViewer() {
   const {
     t,
     payload,
+    view,
+    evaluation,
     activePage,
     setActivePage,
     hoveredId,
@@ -225,6 +229,7 @@ export function BookletViewer() {
     selectedId,
     selectionSeq,
     select,
+    clearSelection,
     focusIds,
     importBooklet,
     fictionalDataConfirmed,
@@ -284,6 +289,28 @@ export function BookletViewer() {
     () => boxes.filter((b) => b.region.page_index === activePage),
     [boxes, activePage],
   );
+
+  // Only boxes with a matching highlightable target on the right panel may highlight blue.
+  const linkedPanelIds = useMemo(() => {
+    if (view === "review") {
+      const pe = payload.patient_extracted;
+      return new Set<string>([
+        pe.birth_date.anchor_id,
+        pe.allergies.anchor_id,
+        pe.remarks.anchor_id,
+        ...payload.vaccinations_extracted.filter((v) => !v.ignored).map((v) => v.id),
+      ]);
+    }
+    if (view === "verdict" && evaluation) {
+      const keys = evaluation.vaccines.map((vaccine) => vaccineKey(vaccine.id));
+      return new Set<string>(
+        payload.vaccinations_extracted
+          .filter((row) => !row.ignored && keys.some((key) => matchesVaccineEntry(row, key)))
+          .map((row) => row.id),
+      );
+    }
+    return new Set<string>();
+  }, [evaluation, payload.patient_extracted, payload.vaccinations_extracted, view]);
 
   const boxesRef = useRef<Box[]>(boxes);
   useEffect(() => {
@@ -350,7 +377,10 @@ export function BookletViewer() {
 
   return (
     <div className="flex h-full min-h-0 flex-col gap-2">
-      <div className="relative min-h-[320px] flex-1 overflow-hidden rounded-lg border bg-ink">
+      <div
+        className="relative min-h-[320px] flex-1 overflow-hidden rounded-lg border bg-ink"
+        onMouseLeave={() => setHoveredId(null)}
+      >
         <TransformWrapper
           ref={ref}
           minScale={0.8}
@@ -371,47 +401,71 @@ export function BookletViewer() {
                 draggable={false}
               />
               {visible.map((b) => {
+                const hasPanelTarget = linkedPanelIds.has(b.id);
                 const activeId = hoveredId ?? selectedId;
                 const active =
-                  focusIds.length > 0
+                  hasPanelTarget &&
+                  (focusIds.length > 0
                     ? focusIds.includes(b.id) || b.id === activeId
-                    : b.id === activeId;
+                    : b.id === activeId);
                 return (
                   <div
                     key={b.id}
                     id={`box-${b.id}`}
-                    role="button"
-                    tabIndex={0}
-                    aria-label={b.label}
-                    onMouseEnter={() => setHoveredId(b.id)}
-                    onMouseLeave={() => {
-                      if (hoveredId === b.id) setHoveredId(null);
-                    }}
-                    onMouseDown={(e) => {
-                      pointerDownPos.current = { x: e.clientX, y: e.clientY };
-                    }}
-                    onPointerDown={(e) => {
-                      if (Number.isFinite(e.clientX) && Number.isFinite(e.clientY)) {
-                        pointerDownPos.current = { x: e.clientX, y: e.clientY };
-                      }
-                    }}
-                    onClick={(e) => {
-                      const start = pointerDownPos.current;
-                      pointerDownPos.current = null;
-                      if (start && Math.hypot(e.clientX - start.x, e.clientY - start.y) > 6) {
-                        return;
-                      }
-                      e.stopPropagation();
-                      select(b.id, "booklet");
-                    }}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter" || e.key === " ") {
-                        e.preventDefault();
-                        select(b.id, "booklet");
-                      }
-                    }}
+                    data-selectable-id={hasPanelTarget ? b.id : undefined}
+                    role={hasPanelTarget ? "button" : undefined}
+                    tabIndex={hasPanelTarget ? 0 : undefined}
+                    aria-label={hasPanelTarget ? b.label : undefined}
+                    onMouseEnter={hasPanelTarget ? () => setHoveredId(b.id) : undefined}
+                    onMouseLeave={
+                      hasPanelTarget
+                        ? () => {
+                            if (hoveredId === b.id) setHoveredId(null);
+                          }
+                        : undefined
+                    }
+                    onMouseDown={
+                      hasPanelTarget
+                        ? (e) => {
+                            pointerDownPos.current = { x: e.clientX, y: e.clientY };
+                          }
+                        : undefined
+                    }
+                    onPointerDown={
+                      hasPanelTarget
+                        ? (e) => {
+                            if (Number.isFinite(e.clientX) && Number.isFinite(e.clientY)) {
+                              pointerDownPos.current = { x: e.clientX, y: e.clientY };
+                            }
+                          }
+                        : undefined
+                    }
+                    onClick={
+                      hasPanelTarget
+                        ? (e) => {
+                            const start = pointerDownPos.current;
+                            pointerDownPos.current = null;
+                            if (start && Math.hypot(e.clientX - start.x, e.clientY - start.y) > 6) {
+                              return;
+                            }
+                            e.stopPropagation();
+                            select(b.id, "booklet");
+                          }
+                        : undefined
+                    }
+                    onKeyDown={
+                      hasPanelTarget
+                        ? (e) => {
+                            if (e.key === "Enter" || e.key === " ") {
+                              e.preventDefault();
+                              select(b.id, "booklet");
+                            }
+                          }
+                        : undefined
+                    }
                     className={cn(
-                      "pointer-events-auto absolute cursor-pointer rounded-sm border-2 transition-all active:!transform-none",
+                      "absolute rounded-sm border-2 transition-all active:!transform-none",
+                      hasPanelTarget ? "pointer-events-auto cursor-pointer" : "pointer-events-none",
                       b.tone === "verified" && "border-success/70 bg-success/5",
                       b.tone === "review" && "border-warning bg-warning/10",
                       b.tone === "unverifiable" && "border-danger bg-danger/10",
@@ -434,6 +488,7 @@ export function BookletViewer() {
           <Button
             size="icon"
             variant="secondary"
+            data-keep-selection="true"
             aria-label={t.zoomIn}
             onClick={() => ref.current?.zoomIn(0.6, 200)}
           >
@@ -442,6 +497,7 @@ export function BookletViewer() {
           <Button
             size="icon"
             variant="secondary"
+            data-keep-selection="true"
             aria-label={t.zoomOut}
             onClick={() => ref.current?.zoomOut(0.6, 200)}
           >
@@ -451,7 +507,10 @@ export function BookletViewer() {
             size="icon"
             variant="secondary"
             aria-label={t.reset}
-            onClick={() => ref.current?.resetTransform()}
+            onClick={() => {
+              clearSelection();
+              ref.current?.resetTransform();
+            }}
           >
             <Maximize2 />
           </Button>
@@ -462,6 +521,7 @@ export function BookletViewer() {
           <button
             key={p.page_id}
             onClick={() => {
+              clearSelection();
               setActivePage(i);
               ref.current?.resetTransform();
             }}

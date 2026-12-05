@@ -135,6 +135,24 @@ const ALIAS_MAP = new Map<string, readonly string[]>(
   ),
 );
 
+import type { VaccinationEntry, VaccineKey } from "@/types/contract";
+
+const VACCINE_ANTIGENS: Record<VaccineKey, readonly string[]> = {
+  influenza: ["INFLUENZA"],
+  covid19: ["COVID19", "COVID_19"],
+  fsme: ["FSME"],
+  herpes_zoster: ["HZ", "HERPES_ZOSTER"],
+  dt_dtpa: ["d", "D", "T", "pa", "Pa"],
+  pneumococcal: ["PNEUMO", "PNEUMOCOCCAL"],
+  meningococcal: ["MEN_ACWY", "MEN_B", "MENINGOCOCCAL_A", "MENINGOCOCCAL_B"],
+  rsv: ["RSV"],
+};
+
+export function matchesVaccineEntry(row: Pick<VaccinationEntry, "mapped_antigens">, key: VaccineKey): boolean {
+  const targets = VACCINE_ANTIGENS[key];
+  return row.mapped_antigens.some((antigen) => targets.includes(antigen));
+}
+
 export function inferAntigensFromLabel(raw: string): string[] | null {
   const key = normalizeKey(raw);
   if (!key) return null;

@@ -110,13 +110,13 @@ export async function evaluate(
   session: VaccineSessionPayload,
   signal?: AbortSignal,
   forceMock = false,
-): Promise<EvaluationResponse> {
+): Promise<AnalysisResponse> {
   const wire = toWirePayload(session);
-  if (usingMock || forceMock) {
-    const { mockEvaluate } = await import("@/mocks/mockEngine");
-    return mockEvaluate(wire);
+  if (forceMock) {
+    const { mockAnalysis } = await import("@/mocks/mockEngine");
+    return mockAnalysis(wire);
   }
-  return json("/api/v1/evaluate", {
+  const response = await json("/api/v1/evaluate", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(wire),

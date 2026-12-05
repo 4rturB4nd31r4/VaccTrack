@@ -2,7 +2,15 @@
 // Replaced automatically once NEXT_PUBLIC_API_URL points to the production rules engine.
 import { CANTONS } from "@/lib/cantons";
 import { addYears, ageOn, formatSwissDate } from "@/lib/dates";
+import { analysisPermissionLabel, analysisText } from "@/lib/analysis-copy";
 import { VACCINE_NAMES } from "@/lib/i18n";
+import {
+  REQUIRED_VACCINES,
+  analysisId,
+  type AnalysisPermission,
+  type AnalysisResponse,
+  type AnalysisStatus,
+} from "@/types/analysis";
 import type {
   AssessmentStatus,
   Citation,
@@ -576,5 +584,93 @@ export function explain(a: VaccineAssessment[], lang: Lang) {
     plain_summary: items.length ? "" : x.none,
     action_items: items,
     disclaimer: x.disc,
+  };
+}
+
+/** Local UI/UX mock adapter producing the public AnalysisResponse without calling the backend API. */
+export function mockAnalysis(p: VaccineSessionPayload): AnalysisResponse {
+  const requested = [
+    ...REQUIRED_VACCINES,
+    ...(["meningococcal", "rsv"] as const).filter((key) =>
+      p.session_context.requested_vaccines.includes(key),
+    ),
+  ];
+  const res = mockEvaluate({
+    ...p,
+    session_context: { ...p.session_context, requested_vaccines: requested },
+  });
+  const lang = p.session_context.app_language;
+  const triage = p.pharmacist_triage;
+  const flags: string[] = [];
+  if (triage.is_pregnant === true) flags.push(analysisText(lang, "pregnancy"));
+  if (triage.is_immunocompromised === true) flags.push(analysisText(lang, "immune"));
+  if (triage.has_severe_vaccine_allergy === true) flags.push(analysisText(lang, "allergy"));
+  if (triage.has_acute_severe_illness === true) flags.push(analysisText(lang, "illness"));
+  if (triage.is_post_exposure === true) flags.push(analysisText(lang, "exposure"));
+  if (res.computed_age_years !== null && res.computed_age_years < 16) flags.push(analysisText(lang, "age"));
+  if (triage.history_status !== "from_booklet") flags.push(analysisText(lang, "history"));
+
+  return {
+    language: lang,
+    patient_summary: {
+      age: res.computed_age_years,
+      canton: res.pharmacy_canton,
+      has_red_flags: flags.length > 0,
+      red_flag_reasons: flags,
+    },
+    vaccines: res.vaccine_assessments.map((a) => {
+      const status: AnalysisStatus =
+        a.abstained || a.status === "information_missing" || a.status === "unverifiable"
+          ? "info_missing"
+          : a.status === "not_recommended"
+            ? "up_to_date"
+            : a.status;
+      const perm: AnalysisPermission =
+        a.pharmacy_permission === "allowed_no_prescription"
+          ? "allowed"
+          : a.pharmacy_permission === "allowed_follow_up_only"
+            ? "follow_up_only"
+            : a.pharmacy_permission === "doctor_only" && a.doctor_reason === "Not in the cantonal list for pharmacies."
+              ? "not_allowed"
+              : "doctor_needed";
+      const nextDate =
+        status === "info_missing"
+          ? null
+          : a.next_due_date && a.next_due_date <= res.reference_date
+            ? "Immediate"
+            : a.next_due_date;
+      const steps =
+        status === "info_missing"
+          ? []
+          : a.calculation_trace.map((step) => `${step.label}: ${step.detail}`);
+      const coveredWithoutRx =
+        status !== "info_missing" && perm === "allowed" && a.okp_reimbursed === true;
+      const reason =
+        [a.doctor_reason, a.combo_restriction, a.cantonal_conflict_note].filter(Boolean).join(" ") ||
+        analysisPermissionLabel(lang, perm);
+      return {
+        id: analysisId(a.vaccine_key),
+        name: VACCINE_NAMES[a.vaccine_key][lang],
+        status,
+        action_summary: a.summary_reason,
+        next_dose_date: nextDate,
+        pharmacy_permission: {
+          status: perm,
+          label: analysisPermissionLabel(lang, perm),
+          reason,
+        },
+        insurance_okp_2027: {
+          covered_without_rx: coveredWithoutRx,
+          text: `${analysisText(lang, coveredWithoutRx ? "noRx" : "noRxUnknown")} ${a.okp_note ?? ""}`.trim(),
+        },
+        calculation: { available: steps.length > 0, steps },
+        sources: a.citations.map((c) => ({
+          document: c.document,
+          version_date: c.version || c.date,
+          passage: c.passage || c.document,
+        })),
+        patient_explainer: `${a.summary_reason} ${analysisPermissionLabel(lang, perm)}.`,
+      };
+    }),
   };
 }

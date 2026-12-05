@@ -5,7 +5,7 @@ import type { VaccinationEntry, VaccineSessionPayload } from "@/types/contract";
 
 export function dose(id: string, date: string, antigens = ["FSME"], label = "FSME"): VaccinationEntry {
   return {
-    id, source: "ocr", in_core_scope: true, page_section: "A", date_raw: date.split("-").reverse().join("."),
+    id, source: "ocr", page_section: "A", date_raw: date.split("-").reverse().join("."),
     date_parsed: date, date_year: Number(date.slice(0, 4)), date_month: Number(date.slice(5, 7)), date_precision: "full",
     vaccine_raw: label, mapped_antigens: antigens, lot_number: null, has_official_stamp: true, notes: null,
     confidence: 0.9, read_status: "verified", needs_review: false, verified_by_pharmacist: true, source_region: null, field_regions: null,

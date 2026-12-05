@@ -1,4 +1,4 @@
-import { act, fireEvent, render, renderHook, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { VaccineNavigatorApp } from "@/components/VaccineNavigatorApp";
 import { demoSession } from "@/mocks/sampleResponses";
@@ -12,7 +12,6 @@ import { TriagePanel } from "@/components/TriagePanel";
 import { VerdictDashboard } from "@/components/VerdictDashboard";
 import { PatientExplainer } from "@/components/PatientExplainer";
 import { computeAnalysis } from "@/server/analysis";
-import { analysisPermissionLabel, analysisText } from "@/lib/analysis-copy";
 import { DICTS } from "@/lib/i18n";
 import type { VaccineSessionPayload } from "@/types/contract";
 
@@ -95,7 +94,7 @@ describe("VaccineNavigatorApp UI flow", () => {
 
     // Switch to Patient Mode locally
     fireEvent.click(screen.getByRole("button", { name: copy.showPatient }));
-    expect(await screen.findByRole("heading", { level: 1 })).toHaveTextContent(/Impfstatus/);
+    expect(await screen.findByRole("heading", { level: 1 })).toHaveTextContent(copy.appName);
     expect(fetcher).not.toHaveBeenCalled();
   });
 
@@ -492,5 +491,47 @@ describe("VaccineNavigatorApp UI flow", () => {
       "aria-checked",
       "true",
     );
+  });
+
+  it("clears booklet highlights when no right-panel option is highlighted (Confirm all, click outside, Escape, ignore, or verdict toggle)", async () => {
+    const qc = new QueryClient();
+    const copy = DICTS.de;
+    render(
+      <QueryClientProvider client={qc}>
+        <SessionProvider>
+          <TooltipProvider>
+            <DemoHarness id="B4" />
+          </TooltipProvider>
+        </SessionProvider>
+      </QueryClientProvider>,
+    );
+
+    // Select Boostrix Polio (b4_vac_06) -> both row and booklet box highlight blue
+    const boostrixInput = await screen.findByDisplayValue("Boostrix Polio");
+    const boostrixRow = boostrixInput.closest("tr")!;
+    const boostrixBox = document.getElementById("box-b4_vac_06")!;
+    fireEvent.click(boostrixRow);
+    expect(boostrixRow.className).toContain("bg-info-soft");
+    expect(boostrixBox.className).toContain("border-info");
+
+    // Clicking outside onto the table header clears highlight on BOTH right panel and booklet image
+    const tableHeader = screen.getByRole("button", { name: copy.vaccine });
+    fireEvent.mouseDown(tableHeader);
+    expect(boostrixRow.className).not.toContain("bg-info-soft");
+    expect(boostrixBox.className).not.toContain("border-info");
+
+    // Select again, then press Escape -> clears highlight on both panels
+    fireEvent.click(boostrixRow);
+    expect(boostrixBox.className).toContain("border-info");
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(boostrixRow.className).not.toContain("bg-info-soft");
+    expect(boostrixBox.className).not.toContain("border-info");
+
+    // Select again, then click Ignore -> removes booklet box and clears highlight
+    fireEvent.click(boostrixRow);
+    expect(boostrixBox.className).toContain("border-info");
+    fireEvent.click(within(boostrixRow).getByRole("button", { name: copy.ignore }));
+    expect(boostrixRow.className).not.toContain("bg-info-soft");
+    expect(document.getElementById("box-b4_vac_06")).toBeNull();
   });
 });

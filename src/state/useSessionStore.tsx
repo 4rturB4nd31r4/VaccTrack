@@ -42,6 +42,7 @@ interface Store {
   select: (id: string | null, origin?: SelectionOrigin) => void;
   focusIds: string[];
   setFocusIds: (ids: string[]) => void;
+  clearSelection: () => void;
   reset: () => void;
   t: Dict;
   appLang: Lang;
@@ -86,10 +87,16 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     setCurrentView("review");
     setP(fn);
   }, [cancelEvaluation]);
+  const clearSelection = useCallback(() => {
+    setSelectedId(null);
+    setHoveredId(null);
+    setFocusIds([]);
+  }, []);
   const setView = useCallback((next: View) => {
     if (next === "review") cancelEvaluation();
+    clearSelection();
     setCurrentView(next);
-  }, [cancelEvaluation]);
+  }, [cancelEvaluation, clearSelection]);
 
   const runEvaluation = useCallback(async (session = payload) => {
     evaluationRequest.current?.abort();
@@ -103,6 +110,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       const result = await evaluate(session, controller.signal, isMockSession);
       if (controller.signal.aborted) return;
       setEvaluation(result);
+      clearSelection();
       setCurrentView(view === "patient" ? "patient" : "verdict");
     } catch (error) {
       if (!controller.signal.aborted) setEvaluationError(errorCode(error));
@@ -112,7 +120,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         setEvaluationPending(false);
       }
     }
-  }, [isMockSession, payload, view]);
+  }, [clearSelection, isMockSession, payload, view]);
 
   const setAppLang = useCallback((language: Lang) => {
     if (language === appLang) return;
@@ -270,6 +278,29 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     extractionRequest.current?.abort();
   }, []);
 
+  useEffect(() => {
+    if (!selectedId && focusIds.length === 0) return;
+    const onPointerOutside = (event: Event) => {
+      const target = event.target;
+      if (
+        target instanceof Element &&
+        target.closest("[data-selectable-id], [data-keep-selection]")
+      ) {
+        return;
+      }
+      clearSelection();
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") clearSelection();
+    };
+    document.addEventListener("mousedown", onPointerOutside, true);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", onPointerOutside, true);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [clearSelection, focusIds.length, selectedId]);
+
   const select = useCallback(
     (id: string | null, origin: SelectionOrigin = "panel") => {
       setSelectedId(id);
@@ -323,6 +354,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       select,
       focusIds,
       setFocusIds,
+      clearSelection,
       reset,
       t: DICTS[appLang],
       appLang,
@@ -352,6 +384,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       selectionSeq,
       select,
       focusIds,
+      clearSelection,
       reset,
       appLang,
       setAppLang,
