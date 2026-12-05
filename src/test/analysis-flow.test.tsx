@@ -77,7 +77,7 @@ describe("Analyse full application path", () => {
       expect(within(card).getByText(/Ich weiß es nicht\./)).toBeInTheDocument();
       expect(within(card).getByText(analysisPermissionLabel("de", "doctor_needed"))).toBeInTheDocument();
       expect(within(card).queryByText("12.03.2032")).not.toBeInTheDocument();
-    } else expect(within(card).getByText("2032-03-12")).toBeInTheDocument();
+    } else expect(within(card).getByText("12.03.2032")).toBeInTheDocument();
     fireEvent.click(within(card).getByRole("button", { name: DICTS.de.sources }));
     expect(within(card).getAllByText("Schweizerischer Impfplan 2026").length).toBeGreaterThan(0);
     fireEvent.click(screen.getByRole("button", { name: DICTS.de.showPatient }));

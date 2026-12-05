@@ -9,6 +9,8 @@ import type {
 import {
   assessClinical,
   isConfirmedExtraRow,
+  isOtherVaccineSelection,
+  isSupersededPartialDose,
   matchesVaccine,
   result,
   type ClinicalResult,
@@ -159,9 +161,15 @@ export function evaluateSession(
       .sort((a, b) => a.date_parsed.localeCompare(b.date_parsed))
       .map((row) => [`${row.date_parsed}|${[...row.mapped_antigens].sort().join(",")}`, row]),
     ).values()];
+    const fullDates = doses.map((dose) => dose.date_parsed);
+    const partialDoses =
+      birth !== null && key === "dt_dtpa"
+        ? matched.filter((row) => isSupersededPartialDose(row, fullDates, birth, ref))
+        : [];
+    const supersededIds = new Set(partialDoses.map((row) => row.id));
     const unconfirmed = birth !== null && rows.some((row) =>
-      (matchesVaccine(row, key) && !confirmedDose(row, birth, ref)) ||
-      (row.mapped_antigens.length === 0 && !isConfirmedExtraRow(row)));
+      (matchesVaccine(row, key) && !confirmedDose(row, birth, ref) && !supersededIds.has(row.id)) ||
+      ((row.mapped_antigens.length === 0 || isOtherVaccineSelection(row.mapped_antigens)) && !isConfirmedExtraRow(row)));
     // A selected/full booklet with no recorded FSME doses is still a valid negative
     // history for the age/risk rule; DTP remains history-dependent.
     const vaccineHistoryIncomplete = incompleteHistory &&
@@ -171,7 +179,7 @@ export function evaluateSession(
     if (birth === null || age === null) clinical = result(lang, "information_missing", "birth");
     else if (age < PHARMACY_MIN_AGE) clinical = result(lang, "information_missing", "under16");
     else if (unconfirmed) clinical = result(lang, "unverifiable", "unreadable");
-    else clinical = assessClinical({ key, age, birth, ref, lang, triage, doses, incompleteHistory: vaccineHistoryIncomplete, clinicalRisk });
+    else clinical = assessClinical({ key, age, birth, ref, lang, triage, doses, partialDoses, incompleteHistory: vaccineHistoryIncomplete, clinicalRisk });
 
     const decision = assessPermission(canton, key, rule, age, triage, clinical, doses.length, historyStatus, incompleteHistory);
     const { permission, ask: safetyQuestions = [], message } = decision;

@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect } from "react";
 import {
   ArrowLeft,
   Ban,
@@ -14,13 +15,17 @@ import {
   Syringe,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { MasonryGrid } from "@/components/MasonryGrid";
 import { useSession } from "@/state/useSessionStore";
 import { DICTS } from "@/lib/i18n";
-import { analysisStatusLabel, analysisText } from "@/lib/analysis-copy";
+import {
+  analysisStatusLabel,
+  isExplicitlySelfPay,
+  stripTrailingSourceNote,
+} from "@/lib/analysis-copy";
 import { formatSwissDate } from "@/lib/dates";
 import { compactSourceText, formatSourceReference } from "@/lib/sourceLinks";
 import type { AnalysisStatus, AnalysisVaccine } from "@/types/analysis";
+import type { Lang } from "@/types/contract";
 import { cn } from "@/lib/utils";
 
 const STATUS_PRIORITY: Record<AnalysisStatus, number> = {
@@ -33,13 +38,36 @@ const STATUS_PRIORITY: Record<AnalysisStatus, number> = {
   up_to_date: 2,
 };
 
-function PatientVaccineCard({ vaccine, lang }: { vaccine: AnalysisVaccine; lang: keyof typeof DICTS }) {
+function colon(lang: Lang): string {
+  return lang === "fr" ? "\u202f:" : ":";
+}
+
+/** Build a clean, localized PDF/print document title (e.g. `Vaccination_Summary_BE_2026-12-05`). */
+export function patientReportFilename(
+  lang: Lang,
+  canton: string | null | undefined,
+  referenceDate: string | null | undefined,
+): string {
+  const parts = [
+    DICTS[lang].patientReportFilePrefix,
+    canton?.trim().toUpperCase(),
+    referenceDate?.trim(),
+  ].filter(Boolean);
+  return parts.join("_");
+}
+
+function PatientVaccineCard({ vaccine, lang }: { vaccine: AnalysisVaccine; lang: Lang }) {
   const pt = DICTS[lang];
   const isAction =
     vaccine.status === "action_needed" ||
     vaccine.status === "booster_due" ||
     vaccine.status === "catch_up_needed";
   const isUnknown = vaccine.status === "unknown" || vaccine.status === "info_missing";
+  const isNotIndicated = vaccine.decision.code === "not_indicated";
+  const isActionableOrScheduled =
+    vaccine.decision.code === "due_now" ||
+    vaccine.decision.code === "scheduled_future" ||
+    vaccine.decision.code === "unknown_missing_data";
 
   const cardBorder = isAction
     ? "border-primary/25 bg-card"
@@ -47,17 +75,22 @@ function PatientVaccineCard({ vaccine, lang }: { vaccine: AnalysisVaccine; lang:
       ? "border-warning/35 bg-card"
       : "border-border/85 bg-card";
 
+  // Keep print icon dark-on-tint with a crisp border so the syringe never disappears if background graphics are stripped.
   const iconTile = isAction
-    ? "bg-primary text-primary-foreground shadow-xs"
+    ? "bg-primary text-primary-foreground shadow-xs print:border print:border-primary/40 print:bg-accent print:text-primary print:shadow-none"
     : isUnknown
-      ? "bg-warning-soft text-warning"
-      : "bg-success-soft text-success";
+      ? "bg-warning-soft text-warning print:border print:border-warning/40"
+      : "bg-success-soft text-success print:border print:border-success/30";
 
   const statusPill = isAction
     ? "border-primary/20 bg-accent text-accent-foreground"
     : isUnknown
       ? "border-warning/35 bg-warning-soft text-foreground/85"
-      : "border-success/20 bg-success-soft text-success";
+      : isNotIndicated
+        ? "border-border bg-secondary text-muted-foreground"
+        : "border-success/20 bg-success-soft text-success";
+
+  const statusLabel = isNotIndicated ? pt.notNeeded : analysisStatusLabel(lang, vaccine.status);
 
   const nextDuePill =
     vaccine.decision.code === "due_now"
@@ -82,16 +115,21 @@ function PatientVaccineCard({ vaccine, lang }: { vaccine: AnalysisVaccine; lang:
         ? Ban
         : BookOpenCheck;
 
-  const explanation = compactSourceText(vaccine.patient_explainer, lang);
+  const selfPay = isExplicitlySelfPay(
+    vaccine.insurance_okp_2027.text,
+    vaccine.insurance_okp_2027.covered_without_rx,
+  );
   const sourceRef =
     vaccine.decision.code === "unknown_missing_data" && vaccine.decision.booklet_check_hint
       ? formatSourceReference(vaccine.decision.booklet_check_hint, lang)
       : null;
+  const rawExplanation = compactSourceText(vaccine.patient_explainer, lang);
+  const explanation = sourceRef ? stripTrailingSourceNote(rawExplanation) : rawExplanation;
 
   return (
     <div
       className={cn(
-        "break-inside-avoid overflow-hidden rounded-2xl border p-5 transition-shadow",
+        "break-inside-avoid overflow-hidden rounded-2xl border p-5 transition-shadow print:p-4",
         "shadow-[0_1px_3px_rgba(15,23,42,0.04),0_6px_18px_-12px_rgba(15,23,42,0.12)] print:shadow-none",
         cardBorder,
       )}
@@ -112,7 +150,7 @@ function PatientVaccineCard({ vaccine, lang }: { vaccine: AnalysisVaccine; lang:
             statusPill,
           )}
         >
-          {analysisStatusLabel(lang, vaccine.status)}
+          {statusLabel}
         </span>
       </div>
 
@@ -126,7 +164,10 @@ function PatientVaccineCard({ vaccine, lang }: { vaccine: AnalysisVaccine; lang:
       </h2>
 
       <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
-        <span className="font-medium text-muted-foreground">{pt.nextDue}:</span>
+        <span className="font-medium text-muted-foreground">
+          {pt.nextDue}
+          {colon(lang)}
+        </span>
         <span className={nextDuePill}>{vaccine.decision.next_due_label}</span>
       </div>
 
@@ -134,38 +175,47 @@ function PatientVaccineCard({ vaccine, lang }: { vaccine: AnalysisVaccine; lang:
         {explanation}
       </p>
 
-      <div className="mt-4 flex flex-wrap items-center gap-1.5">
-        <span
-          className={cn(
-            "inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-medium",
-            permPill,
-          )}
-        >
-          <PermissionIcon className="size-3 shrink-0" />
-          <span>{vaccine.pharmacy_permission.label}</span>
-        </span>
-        <span
-          className={cn(
-            "inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-medium",
-            vaccine.insurance_okp_2027.covered_without_rx
-              ? "bg-success-soft text-success"
-              : "bg-secondary text-muted-foreground",
-          )}
-        >
-          {vaccine.insurance_okp_2027.covered_without_rx && (
-            <CheckCircle2 className="size-3 shrink-0" />
-          )}
-          <span>
-            {vaccine.insurance_okp_2027.covered_without_rx
-              ? pt.okpCoveredShort
-              : pt.okpNotConfirmedShort}
+      {isActionableOrScheduled && (
+        <div className="mt-4 flex flex-wrap items-center gap-1.5">
+          <span
+            className={cn(
+              "inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-medium",
+              permPill,
+            )}
+          >
+            <PermissionIcon className="size-3 shrink-0" />
+            <span>{vaccine.pharmacy_permission.label}</span>
           </span>
-        </span>
-      </div>
+          <span
+            className={cn(
+              "inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-medium",
+              vaccine.insurance_okp_2027.covered_without_rx
+                ? "bg-success-soft text-success"
+                : selfPay
+                  ? "bg-warning-soft text-foreground/85"
+                  : "bg-secondary text-muted-foreground",
+            )}
+          >
+            {vaccine.insurance_okp_2027.covered_without_rx && (
+              <CheckCircle2 className="size-3 shrink-0" />
+            )}
+            <span>
+              {vaccine.insurance_okp_2027.covered_without_rx
+                ? pt.okpCoveredShort
+                : selfPay
+                  ? pt.selfPay
+                  : pt.okpNotConfirmedShort}
+            </span>
+          </span>
+        </div>
+      )}
 
       {sourceRef && (
         <div className="mt-3 flex items-center gap-1.5 border-t border-border/60 pt-2.5 text-[11px] text-muted-foreground">
-          <span className="shrink-0 font-medium">{pt.openSource}:</span>
+          <span className="shrink-0 font-medium">
+            {pt.openSource}
+            {colon(lang)}
+          </span>
           {sourceRef.url ? (
             <a
               href={sourceRef.url}
@@ -187,8 +237,25 @@ function PatientVaccineCard({ vaccine, lang }: { vaccine: AnalysisVaccine; lang:
 
 export function PatientExplainer() {
   const { t, evaluation, evaluationPending, payload, setView } = useSession();
+  const lang = evaluation?.language ?? payload.session_context.app_language;
+  const canton = evaluation?.patient_summary.canton ?? payload.session_context.pharmacy_canton;
+  const referenceDate = payload.session_context.reference_date;
+  const reportTitle = patientReportFilename(lang, canton, referenceDate);
+
+  // Keep document title & lang synchronized for both "Print summary" and Ctrl+P Save-as-PDF filenames.
+  useEffect(() => {
+    if (!evaluation) return;
+    const prevLang = document.documentElement.lang;
+    const prevTitle = document.title;
+    document.documentElement.lang = lang;
+    document.title = reportTitle;
+    return () => {
+      document.documentElement.lang = prevLang;
+      document.title = prevTitle;
+    };
+  }, [evaluation, lang, reportTitle]);
+
   if (!evaluation) return null;
-  const lang = evaluation.language;
   const pt = DICTS[lang];
   const patient = evaluation.patient_summary;
 
@@ -200,27 +267,13 @@ export function PatientExplainer() {
   const okCount = sortedVaccines.filter((v) => STATUS_PRIORITY[v.status] === 2).length;
 
   const handlePrint = () => {
-    const prevLang = document.documentElement.lang;
-    const prevTitle = document.title;
     document.documentElement.lang = lang;
-    document.title = pt.appName;
-    let restored = false;
-    const restore = () => {
-      if (restored) return;
-      restored = true;
-      document.documentElement.lang = prevLang;
-      document.title = prevTitle;
-    };
-    window.addEventListener("afterprint", restore, { once: true });
-    try {
-      window.print();
-    } finally {
-      window.setTimeout(restore, 0);
-    }
+    document.title = reportTitle;
+    window.print();
   };
 
   return (
-    <div className="mx-auto max-w-5xl space-y-5 py-4">
+    <div className="mx-auto max-w-5xl space-y-5 py-4 print:max-w-none print:space-y-0 print:py-0">
       <div className="no-print flex flex-wrap items-center justify-between gap-2">
         <Button variant="ghost" onClick={() => setView("verdict")}>
           <ArrowLeft /> {t.back}
@@ -231,23 +284,25 @@ export function PatientExplainer() {
       </div>
       <article
         lang={lang}
-        className="rounded-2xl border bg-background/60 p-6 shadow-panel sm:p-8 print:border-0 print:bg-card print:p-0 print:shadow-none"
+        className="rounded-2xl border bg-background/60 p-6 shadow-panel sm:p-8 print:rounded-none print:border-0 print:bg-card print:p-0 print:shadow-none"
       >
-        <header className="flex flex-col gap-4 border-b pb-5 sm:flex-row sm:items-start sm:justify-between">
-          <div className="space-y-1">
+        <header className="flex flex-col gap-4 border-b pb-5 sm:flex-row sm:items-start sm:justify-between print:flex-row print:items-start print:justify-between print:pb-4">
+          <div className="min-w-0 space-y-1">
             <p className="text-xs font-semibold uppercase tracking-wider text-primary">
               {pt.patientReportTitle}
             </p>
             <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">{pt.appName}</h1>
             <p className="text-sm text-muted-foreground">{pt.patientReportSubtitle}</p>
           </div>
-          <div className="flex flex-wrap items-center gap-2 text-xs">
+          <div className="flex shrink-0 flex-wrap items-center gap-2 whitespace-nowrap text-xs sm:flex-nowrap print:flex-nowrap">
             <span className="rounded-full border bg-card px-2.5 py-1 font-mono text-muted-foreground">
-              {formatSwissDate(payload.session_context.reference_date)}
+              {formatSwissDate(referenceDate)}
             </span>
             {patient.age !== null && (
               <span className="rounded-full border bg-card px-2.5 py-1">
-                {pt.age}: <span className="font-mono font-semibold">{patient.age}</span> {pt.years}
+                {pt.age}
+                {colon(lang)} <span className="font-mono font-semibold">{patient.age}</span>{" "}
+                {pt.years}
               </span>
             )}
             {patient.canton && (
@@ -279,17 +334,14 @@ export function PatientExplainer() {
           )}
         </div>
 
-        <div className="mt-5">
-          <MasonryGrid
-            items={sortedVaccines}
-            getKey={(vaccine) => vaccine.id}
-            renderItem={(vaccine) => <PatientVaccineCard vaccine={vaccine} lang={lang} />}
-            twoColQuery="(min-width: 768px)"
-          />
+        <div className="mt-5 grid grid-cols-1 items-start gap-4 md:grid-cols-2 print:mt-4 print:grid-cols-2 print:gap-3">
+          {sortedVaccines.map((vaccine) => (
+            <PatientVaccineCard key={vaccine.id} vaccine={vaccine} lang={lang} />
+          ))}
         </div>
 
-        <p className="mt-6 border-t pt-4 text-xs leading-relaxed text-muted-foreground">
-          {analysisText(lang, "neutralNote")}
+        <p className="mt-6 border-t pt-4 text-xs leading-relaxed text-muted-foreground print:mt-4 print:pt-3">
+          {pt.patientReportFooter}
         </p>
       </article>
     </div>

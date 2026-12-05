@@ -27,6 +27,7 @@ import { analysisStatusLabel, analysisText } from "@/lib/analysis-copy";
 import { usingMock } from "@/lib/api";
 import { fmt } from "@/lib/i18n";
 import { getHistoryStatusDetails, inferHistoryStatus, type HistoryGap } from "@/lib/review";
+import { formatOfficialSources } from "@/lib/sourceDisplay";
 import { compactSourceText, formatSourceReference } from "@/lib/sourceLinks";
 import { matchesVaccineEntry } from "@/lib/vaccineMap";
 import { vaccineKey, type AnalysisStatus, type AnalysisVaccine } from "@/types/analysis";
@@ -61,6 +62,10 @@ function HistoryIcon({ status }: { status: HistoryStatus }) {
     case "unknown_no_booklet":
       return <AlertTriangle className="mt-0.5 size-4 shrink-0 text-warning" />;
   }
+}
+
+function colon(lang: string): string {
+  return lang === "fr" ? "\u202f:" : ":";
 }
 
 function splitStep(step: string): { label: string | null; detail: string } {
@@ -135,6 +140,7 @@ function Card({ vaccine }: { vaccine: AnalysisVaccine }) {
     vaccine.decision.code === "unknown_missing_data" && vaccine.decision.booklet_check_hint
       ? formatSourceReference(vaccine.decision.booklet_check_hint, lang)
       : null;
+  const formattedSources = formatOfficialSources(vaccine.sources, key, lang);
 
   return (
     <article
@@ -182,7 +188,10 @@ function Card({ vaccine }: { vaccine: AnalysisVaccine }) {
           {vaccine.name}
         </h3>
         <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
-          <span className="font-medium text-muted-foreground">{t.nextDue}:</span>
+          <span className="font-medium text-muted-foreground">
+            {t.nextDue}
+            {colon(lang)}
+          </span>
           <span className={nextDuePill}>{vaccine.decision.next_due_label}</span>
         </div>
       </div>
@@ -191,7 +200,10 @@ function Card({ vaccine }: { vaccine: AnalysisVaccine }) {
       <p className="mt-3 text-[13px] leading-relaxed text-foreground/85 break-words">{headline}</p>
       {sourceRef && (
         <div className="mt-2 flex items-center gap-1.5 text-[11px] text-muted-foreground">
-          <span className="shrink-0 font-medium">{t.openSource}:</span>
+          <span className="shrink-0 font-medium">
+            {t.openSource}
+            {colon(lang)}
+          </span>
           {sourceRef.url ? (
             <a
               href={sourceRef.url}
@@ -263,7 +275,11 @@ function Card({ vaccine }: { vaccine: AnalysisVaccine }) {
                       <span className="min-w-0 break-words text-foreground/85">
                         {label ? (
                           <>
-                            <span className="font-medium text-foreground">{label}:</span> {detail}
+                            <span className="font-medium text-foreground">
+                              {label}
+                              {colon(lang)}
+                            </span>{" "}
+                            {detail}
                           </>
                         ) : (
                           detail
@@ -287,26 +303,91 @@ function Card({ vaccine }: { vaccine: AnalysisVaccine }) {
                 aria-hidden="true"
                 className="rounded-full bg-secondary px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground"
               >
-                {vaccine.sources.length}
+                {formattedSources.length}
               </span>
             </span>
           </AccordionTrigger>
           <AccordionContent className="pb-1 pt-0.5">
-            <ul className="space-y-2 text-xs">
-              {vaccine.sources.map((source, index) => (
+            <ul className="space-y-2.5 text-xs">
+              {formattedSources.map((source, index) => (
                 <li
                   key={index}
-                  className="rounded-xl border border-border/70 bg-muted/40 p-2.5"
+                  className="min-w-0 space-y-2 overflow-hidden rounded-xl border border-border/70 bg-muted/40 p-3"
                 >
-                  <div className="flex flex-wrap items-baseline justify-between gap-1.5">
-                    <p className="font-medium text-foreground break-words">{source.document}</p>
-                    <span className="shrink-0 rounded bg-secondary px-1.5 py-0.5 text-[10px] text-muted-foreground">
-                      {source.version_date}
-                    </span>
+                  <div className="flex flex-wrap items-start justify-between gap-1.5">
+                    <div className="min-w-0 flex-1">
+                      <p className="font-semibold leading-snug text-foreground break-words">
+                        {source.title}
+                      </p>
+                      {source.originalTitle && (
+                        <p className="mt-0.5 text-[10px] text-muted-foreground break-words">
+                          {source.originalTitle}
+                        </p>
+                      )}
+                    </div>
+                    <div className="flex shrink-0 items-center gap-1">
+                      {source.originalLang && (
+                        <span className="rounded bg-card px-1.5 py-0.5 font-mono text-[10px] font-medium text-muted-foreground ring-1 ring-border/70">
+                          {source.originalLang}
+                        </span>
+                      )}
+                      {source.version && (
+                        <span className="rounded bg-secondary px-1.5 py-0.5 text-[10px] text-muted-foreground">
+                          {source.version}
+                        </span>
+                      )}
+                    </div>
                   </div>
-                  <p className="mt-1.5 max-h-56 max-w-full overflow-y-auto whitespace-pre-wrap break-words text-[11px] leading-relaxed text-muted-foreground">
-                    {source.passage}
-                  </p>
+                  {source.summary && (
+                    <p className="text-[12px] leading-relaxed text-foreground/90 break-words">
+                      {source.summary}
+                    </p>
+                  )}
+                  {source.structuredFields.length > 0 && (
+                    <dl className="space-y-1.5 text-[11px] leading-relaxed">
+                      {source.structuredFields.map((item) => (
+                        <div key={item.label} className="min-w-0 break-words">
+                          <dt className="inline font-medium text-foreground/85">
+                            {item.label}
+                            {colon(lang)}
+                          </dt>{" "}
+                          <dd className="inline text-muted-foreground">{item.value}</dd>
+                        </div>
+                      ))}
+                    </dl>
+                  )}
+                  {source.link && (
+                    <div className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11px] text-muted-foreground">
+                      <span className="shrink-0 font-medium">
+                        {t.openSource}
+                        {colon(lang)}
+                      </span>
+                      {source.link.url ? (
+                        <a
+                          href={source.link.url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          title={source.link.url}
+                          className="inline-flex min-w-0 max-w-full items-center gap-1 underline decoration-border underline-offset-2 transition-colors hover:text-primary hover:decoration-primary"
+                        >
+                          <span className="break-words">{source.link.label}</span>
+                          <ExternalLink className="size-3 shrink-0" />
+                        </a>
+                      ) : (
+                        <span className="min-w-0 break-words">{source.link.label}</span>
+                      )}
+                    </div>
+                  )}
+                  {source.formattedOriginal && (
+                    <details className="group rounded-lg border border-border/60 bg-card/70 px-2.5 py-1.5">
+                      <summary className="cursor-pointer select-none text-[11px] font-medium text-muted-foreground transition-colors hover:text-foreground">
+                        {fmt(t.originalExcerpt, { lang: source.originalLang ?? "DE" })}
+                      </summary>
+                      <p className="mt-2 max-h-52 overflow-y-auto whitespace-pre-line break-words text-[11px] leading-relaxed text-muted-foreground">
+                        {source.formattedOriginal}
+                      </p>
+                    </details>
+                  )}
                 </li>
               ))}
             </ul>
@@ -364,7 +445,9 @@ export function VerdictDashboard() {
         <div className="flex flex-wrap items-center gap-2 text-sm">
           {patient.age !== null && (
             <span className="rounded-full border bg-card px-2.5 py-1 text-xs">
-              {t.age}: <span className="font-mono font-semibold">{patient.age}</span> {t.years}
+              {t.age}
+              {colon(evaluation.language)}{" "}
+              <span className="font-mono font-semibold">{patient.age}</span> {t.years}
             </span>
           )}
           <span className="rounded-full border bg-card px-2.5 py-1 font-mono text-xs font-semibold">

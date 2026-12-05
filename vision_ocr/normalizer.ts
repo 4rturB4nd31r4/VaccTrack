@@ -126,7 +126,7 @@ const aliasesByAntigens: [readonly string[], readonly string[]][] = [
     ],
   ],
   [["MENINGOCOCCAL_B"], ["Bexsero", "Trumenba", "MenB", "Men B", "Meningokokken B", "Méningocoques B"]],
-  [["MENINGOCOCCAL_C"], ["MenC", "Men C", "Meningokokken C", "Méningocoques C"]],
+  [["MENINGOCOCCAL_C"], ["MenC", "Men C", "Menjugate", "NeisVac-C", "Meningitec", "Meningokokken C", "Méningocoques C"]],
   [["RSV"], ["RSV", "VRS", "Arexvy", "Abrysvo", "mResvia"]],
   [["HEPATITIS_A"], ["Hepatitis A", "Hépatite A", "Havrix", "HAV"]],
   [
@@ -171,7 +171,7 @@ const antigensByAlias = new Map(
   ),
 );
 
-const UNCERTAIN_VACCINE = /[?…]|\.\.\.|\[(?:illegible|unclear|illisible|unleserlich)\]/i;
+const UNCERTAIN_VACCINE = /[?…]|\.\.|\[(?:illegible|unclear|illisible|unleserlich)\]/i;
 
 function containsAlias(label: string, alias: string): boolean {
   return label === alias || ` ${label} `.includes(` ${alias} `);

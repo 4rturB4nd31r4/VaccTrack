@@ -4,7 +4,12 @@ import type {
   VaccinationEntry,
   VaccineSessionPayload,
 } from "@/types/contract";
-import { isConfirmedExtraRow, isNegativePatientNote } from "./clinicalNotes";
+import {
+  hasUncertainText,
+  isConfirmedExtraRow,
+  isNegativePatientNote,
+  isOtherVaccineSelection,
+} from "./clinicalNotes";
 import { parseSwissDate } from "./dates";
 import { expectedAntigensForLabel } from "./vaccineMap";
 
@@ -85,9 +90,18 @@ export function rowBlocks(v: VaccinationEntry): boolean {
     v.date_precision !== "full" || v.mapped_antigens.length === 0) && !v.verified_by_pharmacist;
 }
 
+/** True when an unrecognized, readable vaccine label can be explicitly confirmed as Other / non-evaluated. */
+export function canMarkAsOtherVaccine(v: Pick<VaccinationEntry, "vaccine_raw">): boolean {
+  const label = v.vaccine_raw.trim();
+  return Boolean(label) && expectedAntigensForLabel(label) === null && !hasUncertainText(label);
+}
+
 export function isAntigenSelectionValid(v: Pick<VaccinationEntry, "vaccine_raw" | "mapped_antigens">): boolean {
   const expected = expectedAntigensForLabel(v.vaccine_raw);
-  if (!expected || expected.length === 0 || v.mapped_antigens.length !== expected.length) return false;
+  if (!expected || expected.length === 0) {
+    return canMarkAsOtherVaccine(v) && isOtherVaccineSelection(v.mapped_antigens);
+  }
+  if (v.mapped_antigens.length !== expected.length) return false;
   const selected = new Set(v.mapped_antigens);
   return expected.every((antigen) => selected.has(antigen)) && selected.size === expected.length;
 }
@@ -98,9 +112,10 @@ export function isRowConfirmable(v: VaccinationEntry): boolean {
 
 export function hasBlockingValidationError(p: VaccineSessionPayload, birthDateInput?: string): boolean {
   const birthInvalid =
-    birthDateInput !== undefined
+    (birthDateInput !== undefined
       ? birthDateInput.trim() !== "" && parseSwissDate(birthDateInput) === null
-      : false;
+      : false) ||
+    (p.patient_extracted.birth_date.read_status === "unverifiable" && !p.patient_extracted.birth_date.value);
   const allergiesMalformed = !isValidCommaList(p.patient_extracted.allergies.value);
   const remarksMalformed = !isValidCommaList(p.patient_extracted.remarks.value);
   return (
@@ -129,6 +144,9 @@ export function confirmAllEntries(p: VaccineSessionPayload): VaccineSessionPaylo
     key: K,
     field: VaccineSessionPayload["patient_extracted"][K],
   ): VaccineSessionPayload["patient_extracted"][K] => {
+    if (key === "birth_date" && field.read_status === "unverifiable" && !field.value) {
+      return field;
+    }
     if ((key === "allergies" || key === "remarks") && !isValidCommaList(field.value)) {
       return field;
     }
@@ -220,7 +238,7 @@ export function inferHistoryStatus(p: VaccineSessionPayload): HistoryStatus {
     (row) =>
       row.date_precision !== "full" ||
       !row.date_parsed ||
-      row.mapped_antigens.length === 0 ||
+      (row.mapped_antigens.length === 0 && !isConfirmedExtraRow(row)) ||
       row.read_status === "unverifiable" ||
       ((row.needs_review || row.read_status !== "verified") && !row.verified_by_pharmacist),
   );

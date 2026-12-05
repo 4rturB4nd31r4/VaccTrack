@@ -18,7 +18,7 @@ const KNOWN_LABELS: { match: RegExp; labels: Record<Lang, string> }[] = [
     labels: {
       de: "BAG Impfplan 2026",
       fr: "Plan de vaccination OFSP 2026",
-      en: "BAG Vaccination Plan 2026",
+      en: "FOPH Vaccination Plan 2026",
       it: "Piano vaccinale UFSP 2026",
     },
   },
@@ -27,7 +27,7 @@ const KNOWN_LABELS: { match: RegExp; labels: Record<Lang, string> }[] = [
     labels: {
       de: "BAG KLV Art. 12a (2027)",
       fr: "OFSP OPAS art. 12a (2027)",
-      en: "BAG KLV Art. 12a (2027)",
+      en: "FOPH KLV Art. 12a (2027)",
       it: "UFSP OPre art. 12a (2027)",
     },
   },
@@ -36,7 +36,7 @@ const KNOWN_LABELS: { match: RegExp; labels: Record<Lang, string> }[] = [
     labels: {
       de: "BAG KLV-Kommentar 2026",
       fr: "Commentaire OPAS OFSP 2026",
-      en: "BAG KLV Commentary 2026",
+      en: "FOPH KLV Commentary 2026",
       it: "Commento OPre UFSP 2026",
     },
   },
@@ -54,7 +54,7 @@ const KNOWN_LABELS: { match: RegExp; labels: Record<Lang, string> }[] = [
     labels: {
       de: "BAG-Bulletin RSV 2026",
       fr: "Bulletin OFSP VRS 2026",
-      en: "BAG Bulletin RSV 2026",
+      en: "FOPH Bulletin RSV 2026",
       it: "Bollettino UFSP VRS 2026",
     },
   },

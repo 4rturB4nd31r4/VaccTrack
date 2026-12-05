@@ -2,7 +2,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { POST } from "../../app/api/v1/evaluate/route";
 import { computeAnalysis } from "@/server/analysis";
-import { applyEditorialCopy, writeAnalysisCopy } from "@/server/gpt-evaluation";
+import { applyEditorialCopy, editorialChoices, writeAnalysisCopy } from "@/server/gpt-evaluation";
 import { analysisResponseSchema } from "@/lib/analysis-schema";
 import type { AnalysisResponse } from "@/types/analysis";
 import { copyFromRequest, editorialFixture, reviewedSession, responsesFixture } from "./evaluation-fixture";
@@ -127,6 +127,48 @@ describe("deterministic decisions and strictly editorial OpenAI integration", ()
     const response = await POST(request());
     expect(response.status).toBe(200); expect(await response.json()).toEqual(computeAnalysis(reviewedSession()));
     expect(fetcher).not.toHaveBeenCalled();
+  });
+
+  it("preserves excipient warnings, RSV self-pay notes, and uncertainty source references across all editorial patient_explainer choices without robotic prefixes", () => {
+    const cleanSession = reviewedSession();
+    cleanSession.session_context.pharmacy_canton = "BE";
+    cleanSession.session_context.app_language = "en";
+    cleanSession.patient_extracted.birth_date.value = "1948-06-11"; // age 78 -> RSV due now & self-pay in BE
+    cleanSession.patient_extracted.allergies = {
+      ...cleanSession.patient_extracted.allergies,
+      value: "Egg protein",
+      verified_by_pharmacist: true,
+      needs_review: false,
+      read_status: "verified",
+    };
+
+    const cleanChoices = editorialChoices(computeAnalysis(cleanSession));
+
+    const fluChoices = cleanChoices.find((c) => c.id === "influenza")!.patient_explainer;
+    expect(fluChoices.length).toBeGreaterThanOrEqual(2);
+    for (const text of fluChoices) {
+      expect(text).toContain("Egg protein");
+      expect(text).not.toMatch(/^For you, this means:/);
+    }
+
+    const rsvChoices = cleanChoices.find((c) => c.id === "rsv")!.patient_explainer;
+    expect(rsvChoices.length).toBeGreaterThanOrEqual(2);
+    for (const text of rsvChoices) {
+      expect(text).toMatch(/self-pay|does not currently cover/i);
+      expect(text).not.toMatch(/^For you, this means:/);
+    }
+
+    const incompleteSession = reviewedSession();
+    incompleteSession.session_context.app_language = "en";
+    incompleteSession.extraction_warning_codes = ["page"]; // forces DTP unknown with compact source
+    const dtpChoices = editorialChoices(computeAnalysis(incompleteSession)).find((c) => c.id === "dtp")!
+      .patient_explainer;
+    expect(dtpChoices.length).toBeGreaterThanOrEqual(2);
+    for (const text of dtpChoices) {
+      expect(text).toContain("I don't know.");
+      expect(text).toMatch(/\(source:/);
+      expect(text).not.toMatch(/^For you, this means:/);
+    }
   });
 
   it("propagates cancellation to an in-flight language request", async () => {

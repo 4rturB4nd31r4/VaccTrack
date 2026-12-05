@@ -81,12 +81,13 @@ export function TriState({
     >
       {opts.map((o) => (
         <button
+          type="button"
           key={String(o.v)}
           role="radio"
           aria-checked={value === o.v}
           onClick={() => onChange(o.v)}
           className={cn(
-            "rounded px-2 py-1 text-xs font-medium transition-colors",
+            "cursor-pointer rounded px-2 py-1 text-xs font-medium transition-colors",
             value === o.v
               ? o.v === true
                 ? "bg-primary text-primary-foreground"
@@ -145,7 +146,7 @@ function CantonPicker({
               if (isInferredSelected) select(CANTON_ANCHOR_ID, "panel");
             }}
             className={cn(
-              "flex h-9 w-full items-center justify-between rounded-md border bg-card px-3 text-sm shadow-xs transition-all hover:border-foreground/30",
+              "flex h-9 w-full cursor-pointer items-center justify-between rounded-md border bg-card px-3 text-sm shadow-xs transition-all hover:border-foreground/30",
               !value && "border-primary",
               isActive && "border-info bg-info-soft ring-2 ring-info/30",
             )}
@@ -364,6 +365,7 @@ export function TriagePanel() {
               const on = tri.risk_conditions.includes(r);
               return (
                 <button
+                  type="button"
                   key={r}
                   onClick={() =>
                     setTri({
@@ -373,7 +375,7 @@ export function TriagePanel() {
                     })
                   }
                   className={cn(
-                    "rounded-full border px-2.5 py-0.5 text-xs",
+                    "cursor-pointer rounded-full border px-2.5 py-0.5 text-xs transition-colors",
                     on ? "border-primary bg-accent text-accent-foreground" : "text-muted-foreground",
                   )}
                 >

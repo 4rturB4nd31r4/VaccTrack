@@ -1,6 +1,12 @@
 import OpenAI from "openai";
 import { zodTextFormat } from "openai/helpers/zod";
-import { analysisText } from "@/lib/analysis-copy";
+import {
+  analysisText,
+  buildCompactPatientExplainer,
+  extractExcipientPatientNote,
+  isExplicitlySelfPay,
+} from "@/lib/analysis-copy";
+import { compactSourceText } from "@/lib/sourceLinks";
 import type { AnalysisResponse } from "@/types/analysis";
 import { EVALUATION_INSTRUCTIONS } from "./evaluation-prompt";
 import { modelEvaluationSchema, type ModelEvaluation } from "./evaluation-schema";
@@ -15,15 +21,37 @@ export function evaluationConfiguration(): { apiKey: string; model: string } {
   return { apiKey, model };
 }
 
-/** Equivalent reviewed wording; the LLM cannot add a medical claim, even in prose. */
+/** Equivalent reviewed wording; the LLM cannot add or drop any clinical, allergy, coverage, or source fact. */
 export function editorialChoices(analysis: AnalysisResponse) {
   const lang = analysis.language;
-  return analysis.vaccines.map((vaccine) => ({
-    id: vaccine.id,
-    action_summary: [vaccine.decision.headline, `${analysisText(lang, "actionLead")} ${vaccine.decision.headline}`],
-    calculation_steps: vaccine.calculation.steps.map((step) => [step, `${analysisText(lang, "calculationLead")} ${step}`]),
-    patient_explainer: [vaccine.patient_explainer, `${analysisText(lang, "patientLead")} ${vaccine.patient_explainer}`],
-  }));
+  return analysis.vaccines.map((vaccine) => {
+    const compactSource =
+      vaccine.decision.code === "unknown_missing_data" && vaccine.decision.booklet_check_hint
+        ? compactSourceText(vaccine.decision.booklet_check_hint, lang)
+        : null;
+    const excipientNote = extractExcipientPatientNote(vaccine.patient_explainer);
+    const okpNotCovered = isExplicitlySelfPay(
+      vaccine.insurance_okp_2027.text,
+      vaccine.insurance_okp_2027.covered_without_rx,
+    );
+    const alternatePatient = buildCompactPatientExplainer({
+      lang,
+      code: vaccine.decision.code,
+      permission: vaccine.pharmacy_permission.status,
+      nextDueDate: vaccine.decision.next_due_date,
+      coveredWithoutRx: vaccine.insurance_okp_2027.covered_without_rx,
+      okpNotCovered,
+      excipientNote,
+      compactSource,
+    });
+    const patientOptions = [...new Set([vaccine.patient_explainer, alternatePatient])];
+    return {
+      id: vaccine.id,
+      action_summary: [vaccine.decision.headline, `${analysisText(lang, "actionLead")} ${vaccine.decision.headline}`],
+      calculation_steps: vaccine.calculation.steps.map((step) => [step, `${analysisText(lang, "calculationLead")} ${step}`]),
+      patient_explainer: patientOptions,
+    };
+  });
 }
 
 export function applyEditorialCopy(analysis: AnalysisResponse, input: unknown): AnalysisResponse | null {

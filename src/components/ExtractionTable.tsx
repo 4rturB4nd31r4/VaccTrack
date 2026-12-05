@@ -38,6 +38,7 @@ import { READ_LABELS, fmt } from "@/lib/i18n";
 import { OCR_COPY } from "@/lib/ocrCopy";
 import {
   canConfirmAllEntries,
+  canMarkAsOtherVaccine,
   canProceedToTriage,
   confirmAllEntries,
   getBlockers,
@@ -49,6 +50,7 @@ import {
   isValidCommaList,
   rowBlocks,
 } from "@/lib/review";
+import { OTHER_VACCINE_ANTIGEN, isOtherVaccineSelection } from "@/lib/clinicalNotes";
 import { createManualRow } from "@/lib/session";
 import { inferAntigensFromLabel, possibleAntigensForLabel } from "@/lib/vaccineMap";
 import { cn } from "@/lib/utils";
@@ -121,7 +123,7 @@ function PatientField({
         {f.source_region && f.confidence > 0 && (
           <Tooltip>
             <TooltipTrigger asChild>
-              <span className="font-mono text-[10px] text-muted-foreground">
+              <span className="cursor-help font-mono text-[10px] text-muted-foreground">
                 {pct(f.confidence)}
               </span>
             </TooltipTrigger>
@@ -325,6 +327,8 @@ function Row({ v, dup }: { v: VaccinationEntry; dup: VaccinationEntry | undefine
   const invalid = isRowInvalid(v);
   const blocks = rowBlocks(v);
   const antigenValid = isAntigenSelectionValid(v);
+  const allowOtherVaccine = canMarkAsOtherVaccine(v);
+  const isOtherSelected = isOtherVaccineSelection(v.mapped_antigens);
   const antigenOptions = possibleAntigensForLabel(v.vaccine_raw);
   const tone = v.ignored
     ? "ignored"
@@ -365,7 +369,9 @@ function Row({ v, dup }: { v: VaccinationEntry; dup: VaccinationEntry | undefine
       onPointerLeave={() => clearHover(v.id)}
       onFocus={(e) => {
         if (e.target instanceof HTMLElement && e.target.matches("input, textarea")) {
-          select(v.source_region ? v.id : null);
+          const field = e.target.dataset.cellField;
+          const cellField = field === "date" || field === "vaccine" ? field : null;
+          select(v.source_region ? v.id : null, "panel", cellField);
         }
       }}
       onClick={() => select(v.source_region ? v.id : null)}
@@ -383,6 +389,7 @@ function Row({ v, dup }: { v: VaccinationEntry; dup: VaccinationEntry | undefine
       <td className="w-32">
         <Input
           value={dateDraft}
+          data-cell-field="date"
           placeholder={v.source === "manual" ? t.birthDateHint : undefined}
           onClick={(e) => e.stopPropagation()}
           onChange={(e) => {
@@ -514,6 +521,7 @@ function Row({ v, dup }: { v: VaccinationEntry; dup: VaccinationEntry | undefine
       <td className="min-w-[9rem]">
         <Input
           value={v.vaccine_raw}
+          data-cell-field="vaccine"
           placeholder={v.source === "manual" ? t.vaccineHint : undefined}
           onClick={(e) => e.stopPropagation()}
           onChange={(e) => {
@@ -539,8 +547,16 @@ function Row({ v, dup }: { v: VaccinationEntry; dup: VaccinationEntry | undefine
         />
         <div className="mt-1 flex flex-wrap items-center gap-1">
           {v.mapped_antigens.map((a) => (
-            <span key={a} className="rounded bg-secondary px-1 font-mono text-[10px]">
-              {a}
+            <span
+              key={a}
+              className={cn(
+                "rounded px-1 text-[10px]",
+                a === OTHER_VACCINE_ANTIGEN
+                  ? "bg-muted font-medium text-muted-foreground"
+                  : "bg-secondary font-mono",
+              )}
+            >
+              {a === OTHER_VACCINE_ANTIGEN ? t.otherVaccineShort : a}
             </span>
           ))}
           {!v.ignored && (
@@ -568,6 +584,36 @@ function Row({ v, dup }: { v: VaccinationEntry; dup: VaccinationEntry | undefine
                 onClick={(e) => e.stopPropagation()}
               >
                 <p className="mb-2 text-xs font-medium text-muted-foreground">{t.antigens}</p>
+                {allowOtherVaccine && (
+                  <div className="mb-2 border-b pb-2">
+                    <button
+                      type="button"
+                      aria-pressed={isOtherSelected}
+                      onClick={() => {
+                        const next = isOtherSelected ? [] : [OTHER_VACCINE_ANTIGEN];
+                        setManualAntigens(next.length > 0);
+                        update({
+                          mapped_antigens: next,
+                          verified_by_pharmacist: false,
+                          read_status:
+                            (Boolean(v.date_raw.trim()) && v.date_precision === "illegible") ||
+                            (v.source !== "manual" && (!v.date_raw.trim() || !v.vaccine_raw.trim()))
+                              ? "unverifiable"
+                              : "needs_review",
+                          needs_review: true,
+                        });
+                      }}
+                      className={cn(
+                        "w-full rounded border px-2 py-1 text-left text-xs font-medium transition-colors",
+                        isOtherSelected
+                          ? "border-ink bg-ink text-ink-foreground"
+                          : "bg-card text-foreground hover:border-foreground/30 hover:bg-secondary",
+                      )}
+                    >
+                      {t.otherVaccine}
+                    </button>
+                  </div>
+                )}
                 <div className="flex flex-wrap gap-1">
                   {antigenOptions.map((code) => {
                     const selected = v.mapped_antigens.includes(code);
@@ -577,9 +623,10 @@ function Row({ v, dup }: { v: VaccinationEntry; dup: VaccinationEntry | undefine
                         type="button"
                         aria-pressed={selected}
                         onClick={() => {
+                          const base = v.mapped_antigens.filter((item) => item !== OTHER_VACCINE_ANTIGEN);
                           const next = selected
-                            ? v.mapped_antigens.filter((item) => item !== code)
-                            : [...v.mapped_antigens, code];
+                            ? base.filter((item) => item !== code)
+                            : [...base, code];
                           setManualAntigens(next.length > 0);
                           update({
                             mapped_antigens: next,
@@ -626,13 +673,15 @@ function Row({ v, dup }: { v: VaccinationEntry; dup: VaccinationEntry | undefine
       </td>
       <td className="w-12 text-center">
         <button
+          type="button"
+          disabled={v.ignored}
           onClick={(e) => {
             e.stopPropagation();
             update({ has_official_stamp: !v.has_official_stamp });
           }}
           aria-label={t.stamp}
           className={cn(
-            "mt-1.5 inline-grid size-6 place-items-center rounded",
+            "mt-1.5 inline-grid size-6 place-items-center rounded disabled:opacity-45",
             v.has_official_stamp ? "text-success" : "text-muted-foreground/40",
           )}
         >
@@ -652,6 +701,7 @@ function Row({ v, dup }: { v: VaccinationEntry; dup: VaccinationEntry | undefine
           <div className="mt-1 flex items-center gap-1 text-[11px] text-warning">
             {t.duplicate}
             <button
+              type="button"
               className="inline-flex items-center gap-0.5 font-medium underline"
               onClick={(e) => {
                 e.stopPropagation();
@@ -706,6 +756,24 @@ function Row({ v, dup }: { v: VaccinationEntry; dup: VaccinationEntry | undefine
             <span className="text-[11px] text-danger">{t.antigenMismatch}</span>
           )}
           <div className="flex flex-wrap gap-1" onClick={(e) => e.stopPropagation()}>
+            {!v.ignored && !antigenValid && allowOtherVaccine && !draft && !invalid && (
+              <Button
+                size="sm"
+                variant="outline"
+                className="h-7 px-2 text-xs"
+                onClick={() => {
+                  setManualAntigens(true);
+                  update({
+                    mapped_antigens: [OTHER_VACCINE_ANTIGEN],
+                    verified_by_pharmacist: false,
+                    read_status: "needs_review",
+                    needs_review: true,
+                  });
+                }}
+              >
+                <Tag /> {t.markOtherVaccine}
+              </Button>
+            )}
             {isRowConfirmable(v) && (
               <Button
                 size="sm"
@@ -840,6 +908,7 @@ function RowsTable({ rows }: { rows: VaccinationEntry[] }) {
                   aria-sort={on ? (sort.dir === 1 ? "ascending" : "descending") : "none"}
                 >
                   <button
+                    type="button"
                     onClick={() =>
                       setSort(on ? (sort.dir === 1 ? { col: c, dir: -1 } : null) : { col: c, dir: 1 })
                     }
@@ -943,22 +1012,9 @@ export function ExtractionTable() {
             {rows.length}
           </span>
         </h2>
-        <div className="flex flex-wrap items-center gap-2">
-          <Button
-            size="sm"
-            variant="secondary"
-            disabled={!canConfirmAll}
-            onClick={() => {
-              clearSelection();
-              setPayload(confirmAllEntries);
-            }}
-          >
-            <CheckCheck /> {t.confirmAll}
-          </Button>
-          <Button size="sm" variant="outline" disabled={addRowDisabled} onClick={addRow}>
-            <Plus /> {t.addRow}
-          </Button>
-        </div>
+        <Button size="sm" variant="outline" disabled={addRowDisabled} onClick={addRow}>
+          <Plus /> {t.addRow}
+        </Button>
       </div>
       <div className="overflow-hidden rounded-lg border bg-card shadow-panel">
         <RowsTable rows={rows} />
@@ -970,14 +1026,28 @@ export function ExtractionTable() {
               </>
             )}
           </div>
-          <Button
-            size="lg"
-            disabled={!ok || extractionPending}
-            onClick={() => setView("triage")}
-            className="shrink-0"
-          >
-            {t.next} <ArrowRight />
-          </Button>
+          <div className="flex shrink-0 flex-wrap items-center gap-2">
+            <Button
+              size="lg"
+              variant="secondary"
+              disabled={!canConfirmAll}
+              onClick={() => {
+                clearSelection();
+                setPayload(confirmAllEntries);
+              }}
+              className="shrink-0"
+            >
+              <CheckCheck /> {t.confirmAll}
+            </Button>
+            <Button
+              size="lg"
+              disabled={!ok || extractionPending}
+              onClick={() => setView("triage")}
+              className="shrink-0"
+            >
+              {t.next} <ArrowRight />
+            </Button>
+          </div>
         </div>
       </div>
     </section>

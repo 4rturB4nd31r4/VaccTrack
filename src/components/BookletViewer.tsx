@@ -70,10 +70,15 @@ function UploadNotice() {
     <div className="space-y-2 text-sm">
       <p className="text-muted-foreground">{t.fictionalOnly}</p>
       {!usingMock && (
-        <label className="inline-flex items-start gap-2">
+        <label
+          className={cn(
+            "inline-flex items-start gap-2 select-none",
+            extractionPending ? "cursor-not-allowed opacity-60" : "cursor-pointer",
+          )}
+        >
           <input
             type="checkbox"
-            className="mt-0.5 size-4"
+            className="mt-0.5 size-4 cursor-pointer disabled:cursor-not-allowed"
             checked={fictionalDataConfirmed}
             disabled={extractionPending}
             onChange={(event) => setFictionalDataConfirmed(event.target.checked)}
@@ -221,6 +226,7 @@ export function BookletViewer() {
     setHoveredId,
     clearHover,
     selectedId,
+    selectedField,
     selectionSeq,
     select,
     clearSelection,
@@ -328,10 +334,30 @@ export function BookletViewer() {
     return new Set<string>();
   }, [evaluation, payload.patient_extracted, payload.vaccinations_extracted, view]);
 
+  const activeCellRegion = useMemo(() => {
+    if (view !== "review" || hoveredId || !selectedId || !selectedField) return null;
+    const row = payload.vaccinations_extracted.find((v) => !v.ignored && v.id === selectedId);
+    const cell = row?.field_regions?.[selectedField] ?? null;
+    return cell && cell.page_index === activePage ? cell : null;
+  }, [activePage, hoveredId, payload.vaccinations_extracted, selectedField, selectedId, view]);
+
   const boxesRef = useRef<Box[]>(boxes);
   useEffect(() => {
     boxesRef.current = boxes;
   }, [boxes]);
+
+  // When switching pages via hover (no selected box on the target page), reset zoom so the full page & highlight fit in view.
+  const prevPageRef = useRef(activePage);
+  useEffect(() => {
+    if (prevPageRef.current === activePage) return;
+    prevPageRef.current = activePage;
+    const selectedOnPage = Boolean(
+      selectedId && boxesRef.current.some((b) => b.id === selectedId && b.region.page_index === activePage),
+    );
+    if (!selectedOnPage) {
+      ref.current?.resetTransform(150);
+    }
+  }, [activePage, selectedId]);
 
   // Selection from either panel or booklet: smoothly pan & zoom so the entire clicked region fits in view.
   // Hover only highlights without moving the camera; editing fields does not re-trigger zoom.
@@ -410,7 +436,10 @@ export function BookletViewer() {
           wheel={{ step: 0.0015 }}
           doubleClick={{ mode: "zoomIn" }}
         >
-          <TransformComponent wrapperClass="!h-full !w-full" contentClass="!w-full">
+          <TransformComponent
+            wrapperClass="!h-full !w-full cursor-grab active:cursor-grabbing"
+            contentClass="!w-full"
+          >
             <div
               className="relative w-full"
               style={{ aspectRatio: `${page.width_px} / ${page.height_px}` }}
@@ -498,6 +527,19 @@ export function BookletViewer() {
                   />
                 );
               })}
+              {activeCellRegion && (
+                <div
+                  data-active-cell={selectedField ?? undefined}
+                  aria-hidden="true"
+                  className="pointer-events-none absolute z-20 rounded-sm border-2 border-primary bg-primary/15 transition-all"
+                  style={{
+                    left: `${activeCellRegion.x * 100}%`,
+                    top: `${activeCellRegion.y * 100}%`,
+                    width: `${activeCellRegion.width * 100}%`,
+                    height: `${activeCellRegion.height * 100}%`,
+                  }}
+                />
+              )}
             </div>
           </TransformComponent>
         </TransformWrapper>
@@ -536,6 +578,7 @@ export function BookletViewer() {
       <div className="flex shrink-0 gap-2 overflow-x-auto pb-1">
         {pages.map((p, i) => (
           <button
+            type="button"
             key={p.page_id}
             onClick={() => {
               clearSelection();
@@ -543,7 +586,7 @@ export function BookletViewer() {
               ref.current?.resetTransform();
             }}
             className={cn(
-              "relative h-16 w-24 shrink-0 overflow-hidden rounded-md border-2 transition-colors",
+              "relative h-16 w-24 shrink-0 cursor-pointer overflow-hidden rounded-md border-2 transition-colors",
               i === activePage
                 ? "border-primary"
                 : "border-transparent opacity-70 hover:opacity-100",
@@ -557,9 +600,10 @@ export function BookletViewer() {
           </button>
         ))}
         <button
+          type="button"
           onClick={() => addRef.current?.click()}
           disabled={uploadDisabled}
-          className="grid h-16 w-24 shrink-0 place-items-center rounded-md border-2 border-dashed text-muted-foreground hover:border-primary hover:text-primary"
+          className="grid h-16 w-24 shrink-0 cursor-pointer place-items-center rounded-md border-2 border-dashed text-muted-foreground enabled:hover:border-primary enabled:hover:text-primary disabled:cursor-not-allowed disabled:opacity-45"
           aria-label={t.addPage}
         >
           <Plus className="size-5" />

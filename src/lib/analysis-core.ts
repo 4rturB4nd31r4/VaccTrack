@@ -1,11 +1,22 @@
 import { ageOn } from "@/lib/dates";
-import { analysisPermissionLabel, analysisText } from "@/lib/analysis-copy";
+import {
+  analysisPermissionLabel,
+  analysisText,
+  buildPatientExplainer,
+  formatNextDueLabel,
+} from "@/lib/analysis-copy";
 import {
   hasUncertainText,
   isConfirmedExtraRow,
   isNegativePatientNote,
+  isOtherVaccineSelection,
   rowHasUncertainNotes,
 } from "@/lib/clinicalNotes";
+import {
+  findExcipientMatches,
+  formatExcipientPatientNote,
+  formatExcipientReason,
+} from "@/lib/excipients";
 import { VACCINE_NAMES } from "@/lib/i18n";
 import { hasUnresolvedRowNote, isHistoryIncomplete } from "@/lib/review";
 import { compactSourceText } from "@/lib/sourceLinks";
@@ -24,7 +35,7 @@ import {
   type VaccineSessionPayload,
 } from "@/types/contract";
 import { evaluateSession } from "@/server/rules";
-import { matchesVaccine } from "@/server/rules-clinical";
+import { isSupersededPartialDose, matchesVaccine } from "@/server/rules-clinical";
 import { say } from "@/server/rules-copy";
 
 export { hasUnresolvedRowNote };
@@ -118,7 +129,7 @@ export function buildAnalysisResponse(
           code: "unknown_missing_data" as const,
           headline: action,
           next_due_date: null,
-          next_due_label: "To be confirmed",
+          next_due_label: formatNextDueLabel(lang, "unknown_missing_data", null),
           booklet_check_hint: action,
         },
         pharmacy_permission: {
@@ -132,7 +143,14 @@ export function buildAnalysisResponse(
         },
         calculation: { available: false, steps: [] },
         sources: [],
-        patient_explainer: action,
+        patient_explainer: buildPatientExplainer({
+          lang,
+          code: "unknown_missing_data",
+          permission: "doctor_needed",
+          nextDueDate: null,
+          coveredWithoutRx: false,
+          compactSource: "GSK_Data_Pack",
+        }),
       })),
     };
   }
@@ -161,20 +179,54 @@ export function buildAnalysisResponse(
       missingSource = true;
     }
     const related = input.vaccinations_extracted.filter(
-      (row) => !row.ignored && (matchesVaccine(row, key) || (row.mapped_antigens.length === 0 && !isConfirmedExtraRow(row))),
-    );
-    const noteUncertain = patientNoteUncertain || related.some(rowHasUncertainNotes);
-    const uncertainDose = related.some(
       (row) =>
+        !row.ignored &&
+        (matchesVaccine(row, key) ||
+          ((row.mapped_antigens.length === 0 || isOtherVaccineSelection(row.mapped_antigens)) &&
+            !isConfirmedExtraRow(row))),
+    );
+    const sameVaccineFullDates = related
+      .filter(
+        (row) =>
+          matchesVaccine(row, key) &&
+          row.date_precision === "full" &&
+          Boolean(row.date_parsed) &&
+          (birth === null || row.date_parsed! >= birth) &&
+          row.date_parsed! <= input.session_context.reference_date &&
+          ((!row.needs_review && row.read_status === "verified") || row.verified_by_pharmacist),
+      )
+      .map((row) => row.date_parsed!);
+    const noteUncertain = patientNoteUncertain || related.some(rowHasUncertainNotes);
+    const uncertainDose = related.some((row) => {
+      if (
+        key === "dt_dtpa" &&
+        matchesVaccine(row, key) &&
+        isSupersededPartialDose(row, sameVaccineFullDates, birth, input.session_context.reference_date)
+      ) {
+        return false;
+      }
+      return (
         !row.date_parsed ||
         row.date_precision !== "full" ||
         (birth !== null && row.date_parsed < birth) ||
-        row.date_parsed > input.session_context.reference_date,
+        row.date_parsed > input.session_context.reference_date
+      );
+    });
+    const excipientMatches = findExcipientMatches(
+      input.patient_extracted.allergies.value,
+      input.patient_extracted.remarks.value,
+      key,
     );
+    const excipientReason = formatExcipientReason(lang, excipientMatches);
+    const excipientPatientNote = formatExcipientPatientNote(lang, excipientMatches);
     const conflictingTriage = triage.has_chronic_condition === false && triage.risk_conditions.length > 0;
     const belowAge = age !== null && age < Math.max(16, rule?.min_age ?? 16);
     const historyDependent = key === "dt_dtpa" || key === "fsme";
-    const forcedDoctor = triage.is_pregnant === true || triage.is_immunocompromised === true || belowAge;
+    const forcedDoctor =
+      triage.is_pregnant === true ||
+      triage.is_immunocompromised === true ||
+      belowAge ||
+      excipientMatches.length > 0;
     const fullBookletNoFsmeDoses = key === "fsme" && input.booklet_pages.length > 0 && related.length === 0;
     const hasCantonRule = resolver.workbookRules ? Boolean(resolver.workbookRules[key]) : Boolean(rule);
     const uncertain =
@@ -206,9 +258,14 @@ export function buildAnalysisResponse(
       permission = assessment.pharmacy_permission === "allowed_follow_up_only" ? "follow_up_only" : "allowed";
     }
     const particularFlags = redFlags(session, age, Math.max(16, rule?.min_age ?? 16));
+    const medicalReferralReason =
+      triage.is_pregnant === true || triage.is_immunocompromised === true || belowAge
+        ? [...particularFlags, analysisText(lang, "doctor")].join(" ")
+        : assessment.doctor_reason;
     const reason =
       [
-        forcedDoctor ? [...particularFlags, analysisText(lang, "doctor")].join(" ") : assessment.doctor_reason,
+        excipientReason,
+        medicalReferralReason,
         assessment.combo_restriction,
         assessment.cantonal_conflict_note,
       ]
@@ -220,7 +277,8 @@ export function buildAnalysisResponse(
         ? analysisText(lang, "history")
         : (assessment.cantonal_conflict_note ??
           (uncertainDose ? say(lang, "unreadable") : assessment.summary_reason));
-    let action = uncertain ? unknownAction(lang, missingReason, compactSourceText(check, lang)) : assessment.summary_reason;
+    const compactCheck = compactSourceText(check, lang);
+    let action = uncertain ? unknownAction(lang, missingReason, compactCheck) : assessment.summary_reason;
     let next: string | null = uncertain ? null : assessment.next_due_date;
     if (next && next <= input.session_context.reference_date) next = "Immediate";
     if (!uncertain && !next && assessment.summary_reason === say(lang, "firstDose")) next = "Immediate";
@@ -243,12 +301,7 @@ export function buildAnalysisResponse(
             ? "not_indicated"
             : "completed_no_booster";
     const nextDueDate = decisionCode === "scheduled_future" ? next : null;
-    const nextDueLabel =
-      decisionCode === "due_now"
-        ? "Immediate"
-        : decisionCode === "unknown_missing_data"
-          ? "To be confirmed"
-          : (nextDueDate ?? "None");
+    const nextDueLabel = formatNextDueLabel(lang, decisionCode, nextDueDate);
     return {
       id: analysisId(key),
       name: VACCINE_NAMES[key][lang],
@@ -271,7 +324,18 @@ export function buildAnalysisResponse(
       },
       calculation: { available: steps.length > 0, steps },
       sources,
-      patient_explainer: `${action} ${analysisPermissionLabel(lang, permission)}.`,
+      patient_explainer: buildPatientExplainer({
+        lang,
+        code: decisionCode,
+        permission,
+        nextDueDate,
+        coveredWithoutRx: withoutRx,
+        okpNotCovered:
+          assessment.okp_reimbursed === false &&
+          (permission === "allowed" || permission === "follow_up_only"),
+        excipientNote: excipientPatientNote,
+        compactSource: uncertain ? compactCheck : null,
+      }),
     };
   });
   return { language: lang, patient_summary: summary, vaccines };

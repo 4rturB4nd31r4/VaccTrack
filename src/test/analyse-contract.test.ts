@@ -25,7 +25,7 @@ describe("simplified Analyse contract", () => {
       decision: {
         code: "scheduled_future",
         next_due_date: "2030-03-16",
-        next_due_label: "2030-03-16",
+        next_due_label: "16.03.2030",
       },
     });
   });

@@ -45,11 +45,12 @@ export function AppHeader() {
         <div className="flex rounded-md border p-0.5" role="group" aria-label={t.interface}>
           {LANGS.map((l) => (
             <button
+              type="button"
               key={l}
               onClick={() => setAppLang(l)}
               className={cn(
-                "rounded px-2 py-1 text-xs font-semibold uppercase",
-                appLang === l ? "bg-ink text-ink-foreground" : "text-muted-foreground",
+                "cursor-pointer rounded px-2 py-1 text-xs font-semibold uppercase",
+                appLang === l ? "bg-ink text-ink-foreground" : "text-muted-foreground hover:text-foreground",
               )}
             >
               {l}

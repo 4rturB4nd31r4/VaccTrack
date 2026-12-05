@@ -5,6 +5,7 @@ import { z } from "zod";
 
 import { applyDateInferenceConfidence, isTwoDigitYearRaw, parseRawDate } from "../src/lib/dates";
 import { REFERENCE_DATE } from "../src/lib/session";
+import { cantonFromSwissPostcode } from "../src/lib/swissPostcodes";
 import { HttpVisionEngine, VisionExtractionError, type VisionEngine } from "./engine";
 import { normalizeVaccine } from "./normalizer";
 import {
@@ -18,10 +19,6 @@ import {
 } from "./schemas";
 
 const MIN_CONFIDENCE = 0.8;
-// Residential postal codes on the five fictional covers. These do not identify the pharmacy canton.
-const CANTON_BY_ZIP = new Map([
-  ["1007", "VD"], ["2000", "NE"], ["3014", "BE"], ["3900", "VS"], ["8003", "ZH"],
-]);
 const JPEG_SIGNATURE = Buffer.from([0xff, 0xd8, 0xff]);
 const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 const YEAR = /^[1-9][0-9]{3}$/;
@@ -144,6 +141,8 @@ function extractDose(raw: VisionDose, id: string): [ExtractedDose, string[]] {
     needs_review: warnings.length > 0,
     verified_by_pharmacist: false,
     region: raw.region,
+    date_region: raw.date_region,
+    vaccine_region: raw.vaccine_region,
   }, warnings.map((warning) => `Dose ${id}. ${warning}`)];
 }
 
@@ -167,10 +166,9 @@ function extractPatient(raw: VisionPatientHeader): [PatientHeader, string[]] {
     birthDate = null;
     warnings.push("Confiança de leitura da data de nascimento baixa ou não informada.");
   }
-  const zip = /\b(\d{4})\b/.exec(raw.postal_code ?? "")?.[1] ?? "";
-  const canton = CANTON_BY_ZIP.get(zip) ?? null;
+  const canton = cantonFromSwissPostcode(raw.postal_code);
   if (raw.postal_code && canton === null) {
-    warnings.push("Não foi possível identificar o cantão pelo código postal na tabela do pacote.");
+    warnings.push("Não foi possível identificar o cantão suíço pelo código postal informado.");
   }
   if (raw.needs_review || [...raw.allergies, raw.remarks ?? ""].some((text) => UNCERTAIN_TEXT.test(text))) {
     warnings.push("O cabeçalho contém informações que precisam de conferência.");

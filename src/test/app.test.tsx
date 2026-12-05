@@ -256,12 +256,18 @@ describe("VaccineNavigatorApp UI flow", () => {
     expect(tdPurBox?.className).toContain("border-info");
     expect(allergiesBox?.className).not.toContain("border-info");
 
-    // Focus Td-pur input -> selection moves from Allergies to Td-pur
+    // Focus Td-pur input -> selection moves from Allergies to Td-pur and highlights its vaccine cell
     fireEvent.focus(tdInput);
     if (tdRow) fireEvent.mouseLeave(tdRow);
 
     expect(tdPurBox?.className).toContain("border-info");
     expect(allergiesBox?.className).not.toContain("border-info");
+    expect(document.querySelector('[data-active-cell="vaccine"]')).not.toBeNull();
+
+    // Focus Td-pur date input -> cell highlight switches to date
+    const tdDateInput = within(tdRow!).getByLabelText(DICTS.de.date);
+    fireEvent.focus(tdDateInput);
+    expect(document.querySelector('[data-active-cell="date"]')).not.toBeNull();
   });
 
   it("renders all extracted vaccines in a single list without tabs and highlights rows or patient textboxes when clicking booklet regions", async () => {
@@ -658,9 +664,9 @@ describe("VaccineNavigatorApp UI flow", () => {
 
   it("removes Booklet status and Patient language selectors, displays inferred booklet status on verdict, and dynamically switches and prints the patient report via the header language toggle", async () => {
     const printSpy = vi.fn(() => {
-      // During print(), document lang & title must match the active header language
+      // During print(), document lang & localized PDF filename must match the active header language, canton, and date
       expect(document.documentElement.lang).toBe("it");
-      expect(document.title).toBe(DICTS.it.appName);
+      expect(document.title).toBe("Riepilogo_vaccinale_VD_2026-12-05");
     });
     vi.stubGlobal("print", printSpy);
 
@@ -705,9 +711,14 @@ describe("VaccineNavigatorApp UI flow", () => {
     expect(await screen.findByRole("heading", { level: 1, name: copyIt.appName })).toBeInTheDocument();
     expect(screen.getByRole("heading", { level: 1 }).closest("article")).toHaveAttribute("lang", "it");
 
-    // Print prints in the active header language (Italian)
+    // Print prints in the active header language (Italian) and keeps localized PDF title while open
     fireEvent.click(screen.getByRole("button", { name: copyIt.print }));
     expect(printSpy).toHaveBeenCalledTimes(1);
+    expect(document.title).toBe("Riepilogo_vaccinale_VD_2026-12-05");
+
+    // Returning to pharmacist view restores the previous document title
+    fireEvent.click(screen.getByRole("button", { name: copyIt.back }));
+    expect(document.title).not.toBe("Riepilogo_vaccinale_VD_2026-12-05");
   });
 
   it("normalizes inferred two-digit dates to dd.mm.yyyy in inputs, updates confidence when birth date changes, and flags out-of-range dates", async () => {
@@ -889,31 +900,110 @@ describe("VaccineNavigatorApp UI flow", () => {
     fireEvent.mouseLeave(cantonCombo);
     expect(cantonBox.className).not.toContain("border-info");
 
+    // Switch booklet thumbnail to Page 2, then hover the CLOSED canton dropdown (with 📍 ZH selected, without clicking) -> auto-switches back to Page 1 and highlights postcode
+    fireEvent.click(screen.getByRole("button", { name: `${copy.page} 2` }));
+    expect(screen.getByAltText(`${copy.page} 2`)).toBeInTheDocument();
+    fireEvent.mouseEnter(cantonCombo);
+    expect(screen.getByAltText(`${copy.page} 1`)).toBeInTheDocument();
+    expect(document.getElementById("box-patient_canton")?.className).toContain("border-info");
+    fireEvent.mouseLeave(cantonCombo);
+
     // Clicking the dropdown while 📍 (ZH) is selected highlights the postcode region; selecting a non-📍 canton (BE) clears it
     fireEvent.click(cantonCombo);
-    expect(cantonBox.className).toContain("border-info");
+    expect(document.getElementById("box-patient_canton")?.className).toContain("border-info");
     const bernItem = await screen.findByText(/Bern/);
     fireEvent.click(bernItem);
-    expect(cantonBox.className).not.toContain("border-info");
+    expect(document.getElementById("box-patient_canton")?.className).not.toContain("border-info");
 
     // When BE (non-📍) is selected, hovering or clicking the dropdown must NOT highlight the booklet postcode region
     fireEvent.mouseEnter(cantonCombo);
-    expect(cantonBox.className).not.toContain("border-info");
+    expect(document.getElementById("box-patient_canton")?.className).not.toContain("border-info");
+    // Switch booklet to Page 2, open dropdown, and hover the 📍 option (ZH) inside the open list -> auto-switches to Page 1 and highlights postcode
+    fireEvent.click(screen.getByRole("button", { name: `${copy.page} 2` }));
+    expect(screen.getByAltText(`${copy.page} 2`)).toBeInTheDocument();
+    // Open canton dropdown and verify items expose pointer cursor rather than cursor-default
     fireEvent.click(cantonCombo);
-    expect(cantonBox.className).not.toContain("border-info");
-
-    // Hovering the 📍 option (ZH) inside the open list previews the region, and selecting it highlights it again
     const zhItem = (await screen.findByText(/Zürich/)).closest("[cmdk-item]")!;
+    expect(zhItem.className).toContain("cursor-pointer");
+    expect(zhItem.className).not.toContain("cursor-default");
     fireEvent.mouseEnter(zhItem);
-    expect(cantonBox.className).toContain("border-info");
+    expect(screen.getByAltText(`${copy.page} 1`)).toBeInTheDocument();
+    expect(document.getElementById("box-patient_canton")?.className).toContain("border-info");
     fireEvent.mouseLeave(zhItem);
-    expect(cantonBox.className).not.toContain("border-info");
+    expect(document.getElementById("box-patient_canton")?.className).not.toContain("border-info");
     fireEvent.click(zhItem);
-    expect(cantonBox.className).toContain("border-info");
+    expect(document.getElementById("box-patient_canton")?.className).toContain("border-info");
 
     // Escape clears the selection highlight
     fireEvent.keyDown(document, { key: "Escape" });
-    expect(cantonBox.className).not.toContain("border-info");
+    expect(document.getElementById("box-patient_canton")?.className).not.toContain("border-info");
+  });
+
+  it("automatically switches booklet pages when hovering vaccination rows or patient fields on another page", async () => {
+    const qc = new QueryClient();
+    const copy = DICTS.de;
+    render(
+      <QueryClientProvider client={qc}>
+        <SessionProvider>
+          <TooltipProvider>
+            <DemoHarness id="B3" />
+          </TooltipProvider>
+        </SessionProvider>
+      </QueryClientProvider>,
+    );
+
+    // Starts on Page 1 (DTP + patient cover fields)
+    await screen.findByDisplayValue("Revaxis");
+    expect(screen.getByAltText(`${copy.page} 1`)).toBeInTheDocument();
+
+    // Hover a Page 2 vaccination row (Encepur N, b3_vac_04) -> auto-switches to Page 2 and highlights its box
+    const fsmeRow = screen.getByDisplayValue("12.04.1999").closest("tr")!;
+    fireEvent.mouseEnter(fsmeRow);
+    expect(screen.getByAltText(`${copy.page} 2`)).toBeInTheDocument();
+    expect(document.getElementById("box-b3_vac_04")?.className).toContain("border-info");
+
+    // Hover a Page 3 vaccination row (Pneumovax 23, b3_vac_12) -> auto-switches to Page 3 and highlights its box
+    const pneumoRow = screen.getByDisplayValue("Pneumovax 23").closest("tr")!;
+    fireEvent.mouseEnter(pneumoRow);
+    expect(screen.getByAltText(`${copy.page} 3`)).toBeInTheDocument();
+    expect(document.getElementById("box-b3_vac_12")?.className).toContain("border-info");
+
+    // Hover Allergies (on Page 1) -> auto-switches back to Page 1 and highlights Allergies box
+    const allergiesPanel = document.getElementById("panel-patient_allergies")!;
+    fireEvent.mouseEnter(allergiesPanel);
+    expect(screen.getByAltText(`${copy.page} 1`)).toBeInTheDocument();
+    expect(document.getElementById("box-patient_allergies")?.className).toContain("border-info");
+    fireEvent.mouseLeave(allergiesPanel);
+    expect(document.getElementById("box-patient_allergies")?.className).not.toContain("border-info");
+  });
+
+  it("renders localized, formatted official sources with expandable de-columnized original excerpts in French", async () => {
+    const copyFr = DICTS.fr;
+    render(<VaccineNavigatorApp />);
+
+    // Switch interface to French before evaluating B2
+    const headerLangGroup = screen.getByRole("group", { name: DICTS.de.interface });
+    fireEvent.click(within(headerLangGroup).getByRole("button", { name: "fr" }));
+
+    const sampleBtn = screen.getByRole("button", { name: copyFr.loadSample });
+    fireEvent.keyDown(sampleBtn, { key: "ArrowDown" });
+    fireEvent.click(await screen.findByRole("menuitem", { name: "B2 · NE" }));
+    await screen.findByDisplayValue("Td-pur");
+
+    fireEvent.click(screen.getByRole("button", { name: copyFr.confirmAll }));
+    fireEvent.click(screen.getByRole("button", { name: copyFr.next }));
+    fireEvent.click(await screen.findByRole("button", { name: copyFr.allNo }));
+    fireEvent.click(screen.getByRole("button", { name: copyFr.evaluate }));
+
+    const hzCard = await screen.findByRole("article", { name: VACCINE_NAMES.herpes_zoster.fr });
+    fireEvent.click(within(hzCard).getByRole("button", { name: copyFr.sources }));
+
+    expect(within(hzCard).getByText("Plan de vaccination suisse 2026 (OFSP / CFV)")).toBeInTheDocument();
+    expect(within(hzCard).getByText("Règle cantonale (vaccin en pharmacie)")).toBeInTheDocument();
+    expect(within(hzCard).getByText("Conditions générales cantonales (pharmacie)")).toBeInTheDocument();
+    expect(within(hzCard).getByText(/Recommandé dès 65 ans/)).toBeInTheDocument();
+    expect(within(hzCard).getAllByText("Extrait original (DE)").length).toBeGreaterThan(0);
+    expect(hzCard.textContent).not.toMatch(/https?:\/\//);
   });
 
   it("allows editing antigens manually for an unrecognized vaccine row and evaluates B5 consistently via sample flow", async () => {
@@ -945,19 +1035,26 @@ describe("VaccineNavigatorApp UI flow", () => {
     fireEvent.click(fsmeOption);
     expect(within(customRow).getByText("FSME")).toBeInTheDocument();
 
-    // Remove the manual row so B5 evaluates its original entries cleanly
-    fireEvent.click(within(customRow).getByRole("button", { name: copy.delete }));
+    // Mark a readable non-evaluated travel vaccine (Stamaril) as Other vaccine, confirm, and keep it through Next
+    fireEvent.change(customInput, { target: { value: "Stamaril" } });
+    const customDate = within(customRow).getByLabelText(copy.date);
+    fireEvent.change(customDate, { target: { value: "10.06.2024" } });
+    fireEvent.click(within(customRow).getByRole("button", { name: copy.markOtherVaccine }));
+    expect(within(customRow).getByText(copy.otherVaccineShort)).toBeInTheDocument();
+    expect(within(customRow).queryByText(copy.antigenMismatch)).not.toBeInTheDocument();
+    fireEvent.click(within(customRow).getByRole("button", { name: copy.confirm }));
 
     fireEvent.click(screen.getByRole("button", { name: copy.next }));
     fireEvent.click(await screen.findByRole("button", { name: copy.allNo }));
     fireEvent.click(screen.getByRole("button", { name: copy.evaluate }));
 
     const dtpCard = (await screen.findByRole("article", { name: VACCINE_NAMES.dt_dtpa.de })) as HTMLElement;
-    expect(within(dtpCard).getByText("2029-06-04")).toBeInTheDocument();
+    expect(within(dtpCard).getByText("04.06.2029")).toBeInTheDocument();
     expect(within(dtpCard).getByText(/Nur Folgeimpfungen in der Apotheke/)).toBeInTheDocument();
 
     const meningoCard = screen.getByRole("article", { name: VACCINE_NAMES.meningococcal.de }) as HTMLElement;
     expect(within(meningoCard).getByText(/Aktion erforderlich/)).toBeInTheDocument();
+    expect(within(meningoCard).getByText("Sofort")).toBeInTheDocument();
   });
 
   it("displays an explicit localized Cancel button on the New session confirmation modal", async () => {
@@ -999,17 +1096,76 @@ describe("VaccineNavigatorApp UI flow", () => {
       expect(card.textContent).not.toMatch(/https?:\/\//);
     }
 
-    // Opening Show calculation on DTP displays the computed steps
+    // Opening Show calculation on DTP displays the computed steps (04.06.2029 appears in both the Next due chip and calculation trace)
     const dtpCard = screen.getByRole("article", { name: VACCINE_NAMES.dt_dtpa.de });
     fireEvent.click(within(dtpCard).getByRole("button", { name: copy.showCalc }));
-    expect(within(dtpCard).getByText("04.06.2029")).toBeInTheDocument();
+    expect(within(dtpCard).getAllByText("04.06.2029").length).toBeGreaterThanOrEqual(2);
 
-    // Switch to Patient view: displays summary badges, Next due pills, and zero raw URLs
+    // Switch to Patient view: displays summary badges, Next due pills, patient footer, and zero raw URLs
     fireEvent.click(screen.getByRole("button", { name: copy.showPatient }));
     const patientHeading = await screen.findByRole("heading", { level: 1, name: copy.appName });
     const reportArticle = patientHeading.closest("article")!;
     expect(reportArticle.textContent).toContain(copy.patientReportTitle);
+    expect(reportArticle.textContent).toContain(copy.patientReportFooter);
+    expect(reportArticle.textContent).not.toContain("Sprachhilfe");
     expect(reportArticle.textContent).not.toMatch(/https?:\/\//);
+    expect(document.title).toBe("Impfuebersicht_VD_2026-12-05");
+
+    // Check B3 patient report specifics: RSV self-pay pill + sentence, no duplicate source on unknown cards, print-safe Action icon
+    fireEvent.click(screen.getByRole("button", { name: copy.newSession }));
+    fireEvent.click(await screen.findByRole("button", { name: copy.newSession }));
+    const headerLang = screen.getByRole("group", { name: copy.interface });
+    fireEvent.click(within(headerLang).getByRole("button", { name: "en" }));
+    const enCopy = DICTS.en;
+    const sampleBtnEn = screen.getByRole("button", { name: enCopy.loadSample });
+    fireEvent.keyDown(sampleBtnEn, { key: "ArrowDown" });
+    const b3MenuItem = await screen.findByRole("menuitem", { name: "B3 · BE" });
+    expect(b3MenuItem.className).toContain("cursor-pointer");
+    fireEvent.click(b3MenuItem);
+    await screen.findByDisplayValue("Revaxis");
+
+    // Fix malformed "Penicillin?" -> Confirm all sits beside Next in the bottom bar and confirms both patient + vaccinations
+    const confirmAllBtn = screen.getByRole("button", { name: enCopy.confirmAll });
+    const nextBtnEn = screen.getByRole("button", { name: enCopy.next });
+    expect(confirmAllBtn).toBeDisabled();
+    expect(confirmAllBtn.parentElement).toBe(nextBtnEn.parentElement);
+    const allergiesInput = within(document.getElementById("panel-patient_allergies")!).getByRole("textbox");
+    fireEvent.change(allergiesInput, { target: { value: "Penicillin" } });
+    expect(confirmAllBtn).toBeEnabled();
+    fireEvent.click(confirmAllBtn);
+    expect(nextBtnEn).toBeEnabled();
+    fireEvent.click(nextBtnEn);
+    fireEvent.click(await screen.findByRole("button", { name: enCopy.allNo }));
+    fireEvent.click(screen.getByRole("button", { name: enCopy.evaluate }));
+    fireEvent.click(await screen.findByRole("button", { name: enCopy.showPatient }));
+
+    const enArticle = (await screen.findByRole("heading", { level: 1, name: enCopy.appName })).closest("article")!;
+    expect(document.title).toBe("Vaccination_Summary_BE_2026-12-05");
+    const rsvHeading = within(enArticle).getByRole("heading", { level: 2, name: "RSV" });
+    const rsvCard = rsvHeading.parentElement!;
+    expect(rsvCard.textContent).toContain(enCopy.selfPay);
+    expect(rsvCard.textContent).toMatch(/does not currently cover/i);
+    expect(rsvCard.textContent).not.toContain(enCopy.okpNotConfirmedShort);
+    // Print-safe Action icon keeps dark-on-tint print styling so it never vanishes on print
+    expect(rsvCard.querySelector(".print\\:text-primary")).not.toBeNull();
+
+    // Unknown DTP card displays the Reference link once in the footer without repeating "(source: ...)" in the body
+    const dtpHeading = within(enArticle).getByRole("heading", {
+      level: 2,
+      name: VACCINE_NAMES.dt_dtpa.en,
+    });
+    const dtpPatientCard = dtpHeading.parentElement!;
+    expect(dtpPatientCard.textContent).toContain(`${enCopy.openSource}:`);
+    expect(dtpPatientCard.textContent).not.toMatch(/\(source:/i);
+
+    // Not-indicated TBE card shows "Not needed now" and omits noisy "OKP 2027 to confirm" pill
+    const tbeHeading = within(enArticle).getByRole("heading", {
+      level: 2,
+      name: VACCINE_NAMES.fsme.en,
+    });
+    const tbeCard = tbeHeading.parentElement!;
+    expect(tbeCard.textContent).toContain(enCopy.notNeeded);
+    expect(tbeCard.textContent).not.toContain(enCopy.okpNotConfirmedShort);
   });
 
   it("renders a new manual row neutrally, disables adding a second empty row until filled, drops empty manual rows on photo upload, and clears patient hover when leaving", async () => {

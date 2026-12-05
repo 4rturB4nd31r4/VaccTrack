@@ -25,7 +25,6 @@ const ANTIGEN_CODES: Readonly<Record<string, string>> = {
   HERPES_ZOSTER: "HZ",
   PNEUMOCOCCAL: "PNEUMO",
   MENINGOCOCCAL_A: "MEN_ACWY",
-  MENINGOCOCCAL_C: "MEN_ACWY",
   MENINGOCOCCAL_W: "MEN_ACWY",
   MENINGOCOCCAL_Y: "MEN_ACWY",
   MENINGOCOCCAL_B: "MEN_B",
@@ -160,13 +159,76 @@ function normalizeHeaderRegions(
   return { birth, postal, allergies, remarks };
 }
 
+/**
+ * Build per-cell date/vaccine regions from explicit Vision OCR cell coordinates when valid,
+ * falling back to proportional Swiss vaccination-table column geometry derived from the row region.
+ */
+function buildRowFieldRegions(
+  dose: ExtractedDose,
+  rowRegion: Region | null,
+  pageIndex: number,
+): Record<string, Region> | null {
+  const insideRow = (cell: Region | null): Region | null => {
+    if (!cell) return null;
+    if (!rowRegion) return cell;
+    const tol = 0.03;
+    const overlapsHoriz =
+      cell.x + cell.width >= rowRegion.x - tol && cell.x <= rowRegion.x + rowRegion.width + tol;
+    const overlapsVert =
+      cell.y + cell.height >= rowRegion.y - tol && cell.y <= rowRegion.y + rowRegion.height + tol;
+    return overlapsHoriz && overlapsVert ? cell : null;
+  };
+
+  let dateRegion = insideRow(areaOnPage(dose.date_region, pageIndex));
+  let vaccineRegion = insideRow(areaOnPage(dose.vaccine_region, pageIndex));
+
+  if (rowRegion && rowRegion.width >= 0.2) {
+    if (!dateRegion) {
+      dateRegion = {
+        page_index: pageIndex,
+        x: rowRegion.x,
+        y: rowRegion.y,
+        width: Number((rowRegion.width * 0.24).toFixed(4)),
+        height: rowRegion.height,
+      };
+    }
+    if (!vaccineRegion) {
+      vaccineRegion = {
+        page_index: pageIndex,
+        x: Number((rowRegion.x + rowRegion.width * 0.24).toFixed(4)),
+        y: rowRegion.y,
+        width: Number((rowRegion.width * 0.42).toFixed(4)),
+        height: rowRegion.height,
+      };
+    }
+  }
+
+  const out: Record<string, Region> = {};
+  if (dateRegion) out.date = dateRegion;
+  if (vaccineRegion) out.vaccine = vaccineRegion;
+  return Object.keys(out).length > 0 ? out : null;
+}
+
 function wireDose(
   dose: ExtractedDose,
   index: number,
   reviewNote: string,
   birthIso: string | null,
 ): VaccinationEntry {
-  const antigens = [...new Set(dose.mapped_antigens.map((antigen) => ANTIGEN_CODES[antigen] ?? antigen))];
+  const hasQuadrivalentMen = dose.mapped_antigens.some(
+    (antigen) =>
+      antigen === "MENINGOCOCCAL_A" ||
+      antigen === "MENINGOCOCCAL_W" ||
+      antigen === "MENINGOCOCCAL_Y",
+  );
+  const antigens = [
+    ...new Set(
+      dose.mapped_antigens.map((antigen) => {
+        if (antigen === "MENINGOCOCCAL_C") return hasQuadrivalentMen ? "MEN_ACWY" : "MEN_C";
+        return ANTIGEN_CODES[antigen] ?? antigen;
+      }),
+    ),
+  ];
   const rawDate = dose.date_raw ?? "";
   const inferred =
     dose.date_precision === "illegible" && isTwoDigitYearRaw(rawDate)
@@ -220,6 +282,7 @@ function wireDose(
     : rawConfidence;
   const needsReview = dose.needs_review || confidence < 0.85 || Boolean(inferred?.year_inferred);
   const unverifiable = datePrecision === "illegible" || !dose.vaccine_raw;
+  const sourceRegion = areaOnPage(dose.region, index);
   return {
     id: "page_" + index + "_" + dose.id,
     source: "ocr",
@@ -238,8 +301,8 @@ function wireDose(
     read_status: unverifiable ? "unverifiable" : needsReview ? "needs_review" : "verified",
     needs_review: needsReview || unverifiable,
     verified_by_pharmacist: false,
-    source_region: areaOnPage(dose.region, index),
-    field_regions: null,
+    source_region: sourceRegion,
+    field_regions: buildRowFieldRegions(dose, sourceRegion, index),
     ...(expandedDate ? { date_inferred_from: rawDate.trim() } : {}),
     ...(inferred ? { ocr_confidence: rawConfidence } : {}),
     ...(needsReview || unverifiable ? { review_note: reviewNote } : {}),

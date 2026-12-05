@@ -34,6 +34,8 @@ export const ExtractedDose = z
     needs_review: z.boolean().default(true),
     verified_by_pharmacist: z.boolean().default(false),
     region: VisionRegion.nullable().optional(),
+    date_region: VisionRegion.nullable().optional(),
+    vaccine_region: VisionRegion.nullable().optional(),
   })
   .strict()
   .refine(
@@ -85,6 +87,8 @@ export const VisionDose = z
     needs_review: z.boolean(),
     uncertain_fields: z.array(z.enum(["date", "vaccine", "lot_number", "stamp", "other"])),
     region: VisionRegion.nullable().default(null),
+    date_region: VisionRegion.nullable().default(null),
+    vaccine_region: VisionRegion.nullable().default(null),
   })
   .strict();
 export type VisionDose = z.infer<typeof VisionDose>;

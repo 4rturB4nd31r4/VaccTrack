@@ -11,8 +11,15 @@ import {
 import { hasUnresolvedRowNote } from "@/lib/analysis-core";
 import { compactSourceText, formatSourceReference } from "@/lib/sourceLinks";
 import {
+  formatOfficialSources,
+  formatPdfPassage,
+  parseCantonalWorkbookPassage,
+} from "@/lib/sourceDisplay";
+import pdfCorpus from "@/data/gsk_pdf_pages.json";
+import {
   canConfirmAllEntries,
   canEvaluate,
+  canMarkAsOtherVaccine,
   canProceedToTriage,
   confirmAllEntries,
   emptyTriage,
@@ -28,6 +35,8 @@ import {
   isValidCommaList,
   toWirePayload,
 } from "@/lib/review";
+import { cantonFromSwissPostcode } from "@/lib/swissPostcodes";
+import { findExcipientMatches } from "@/lib/excipients";
 import { computeAnalysis } from "@/server/analysis";
 import { createManualRow, emptySession } from "@/lib/session";
 import { inferAntigensFromLabel, matchesVaccineEntry } from "@/lib/vaccineMap";
@@ -114,6 +123,79 @@ describe("Vaccine antigen validation", () => {
       vaccine_raw: "Custom Tick Shot",
       mapped_antigens: ["FSME"],
     })).toBe(false);
+    // MenC maps strictly to MEN_C (never MEN_ACWY)
+    expect(inferAntigensFromLabel("MenC")).toEqual(["MEN_C"]);
+    expect(inferAntigensFromLabel("NeisVac-C")).toEqual(["MEN_C"]);
+    expect(isAntigenSelectionValid({ vaccine_raw: "MenC", mapped_antigens: ["MEN_C"] })).toBe(true);
+    expect(isAntigenSelectionValid({ vaccine_raw: "MenC", mapped_antigens: ["MEN_ACWY"] })).toBe(false);
+    // Readable non-evaluated travel vaccine can be confirmed as OTHER, but recognized or uncertain labels cannot
+    expect(canMarkAsOtherVaccine({ vaccine_raw: "Stamaril" })).toBe(true);
+    expect(canMarkAsOtherVaccine({ vaccine_raw: "Stamaril?" })).toBe(false);
+    expect(canMarkAsOtherVaccine({ vaccine_raw: "Boostrix" })).toBe(false);
+    expect(isAntigenSelectionValid({ vaccine_raw: "Stamaril", mapped_antigens: ["OTHER"] })).toBe(true);
+    expect(isAntigenSelectionValid({ vaccine_raw: "Boostrix", mapped_antigens: ["OTHER"] })).toBe(false);
+    expect(isAntigenSelectionValid({ vaccine_raw: "Dukor.. 2x", mapped_antigens: ["OTHER"] })).toBe(false);
+  });
+
+  it("resolves Swiss postcodes across all 26 cantons while excluding Liechtenstein and foreign enclaves", () => {
+    const cases: [string, string][] = [
+      ["5000 Aarau", "AG"],
+      ["9050 Appenzell", "AI"],
+      ["9100 Herisau", "AR"],
+      ["3014 Bern", "BE"],
+      ["4410 Liestal", "BL"],
+      ["4051 Basel", "BS"],
+      ["4125 Riehen", "BS"],
+      ["1700 Fribourg", "FR"],
+      ["1201 Genève", "GE"],
+      ["8750 Glarus", "GL"],
+      ["7000 Chur", "GR"],
+      ["2800 Delémont", "JU"],
+      ["2740 Moutier", "JU"],
+      ["6003 Luzern", "LU"],
+      ["2000 Neuchâtel", "NE"],
+      ["6370 Stans", "NW"],
+      ["6052 Hergiswil", "NW"],
+      ["6060 Sarnen", "OW"],
+      ["6390 Engelberg", "OW"],
+      ["9000 St. Gallen", "SG"],
+      ["8640 Rapperswil", "SG"],
+      ["7310 Bad Ragaz", "SG"],
+      ["8200 Schaffhausen", "SH"],
+      ["4500 Solothurn", "SO"],
+      ["4143 Dornach", "SO"],
+      ["6430 Schwyz", "SZ"],
+      ["8500 Frauenfeld", "TG"],
+      ["CH-6900 Lugano", "TI"],
+      ["6460 Altdorf", "UR"],
+      ["1007 Lausanne", "VD"],
+      ["1260 Nyon", "VD"],
+      ["3900 Brig", "VS"],
+      ["1950 Sion", "VS"],
+      ["6300 Zug", "ZG"],
+      ["8003 Zürich", "ZH"],
+    ];
+    for (const [zip, canton] of cases) {
+      expect(cantonFromSwissPostcode(zip), zip).toBe(canton);
+    }
+    expect(cantonFromSwissPostcode("9490 Vaduz")).toBeNull();
+    expect(cantonFromSwissPostcode("8238 Büsingen")).toBeNull();
+    expect(cantonFromSwissPostcode("6911 Campione")).toBeNull();
+    expect(cantonFromSwissPostcode("9999")).toBeNull();
+    expect(cantonFromSwissPostcode(null)).toBeNull();
+  });
+
+  it("cross-checks excipient allergies strictly per affected vaccine", () => {
+    expect(findExcipientMatches("Penicillin, Pollen", null, "influenza")).toEqual([]);
+    expect(findExcipientMatches("Keine bekannt", null, "influenza")).toEqual([]);
+    expect(findExcipientMatches("Hühnereiweiss", null, "influenza")).toHaveLength(1);
+    expect(findExcipientMatches("Hühnereiweiss", null, "fsme")).toHaveLength(1);
+    expect(findExcipientMatches("Hühnereiweiss", null, "dt_dtpa")).toEqual([]);
+    expect(findExcipientMatches("PEG-2000", null, "covid19")).toHaveLength(1);
+    expect(findExcipientMatches("PEG-2000", null, "influenza")).toEqual([]);
+    expect(findExcipientMatches("Neomycin", null, "meningococcal")).toHaveLength(1);
+    expect(findExcipientMatches("Latex", null, "dt_dtpa")).toHaveLength(1);
+    expect(findExcipientMatches("Latex", null, "covid19")).toEqual([]);
   });
 
   it("blocks canConfirmAllEntries when any active row has an antigen mismatch and unblocks once fixed or ignored", () => {
@@ -417,14 +499,111 @@ describe("Evaluate is blocked until review", () => {
     const url =
       "https://www.bag.admin.ch/dam/de/sd-web/Oj0BSN-w-Ggs/Schweizerischer%20Impfplan_2026_DE_Web_final%20(3).pdf#page=22";
     expect(formatSourceReference(url, "en")).toEqual({
-      label: "BAG Vaccination Plan 2026 · p. 22",
+      label: "FOPH Vaccination Plan 2026 · p. 22",
       url,
     });
     expect(formatSourceReference(url, "de")).toEqual({
       label: "BAG Impfplan 2026 · S. 22",
       url,
     });
-    expect(compactSourceText(`Check ${url}.`, "en")).toBe("Check BAG Vaccination Plan 2026 · p. 22.");
+    expect(compactSourceText(`Check ${url}.`, "en")).toBe("Check FOPH Vaccination Plan 2026 · p. 22.");
+  });
+  it("de-columnizes two-column BAG PDF pages, rejoins wrapped hyphens, and localizes official sources & cantonal workbook rows", () => {
+    const p24 = pdfCorpus.documents
+      .find((d) => d.source_id === "D01")!
+      .pages.find((p) => p.page === 24)!.passage;
+    const cleaned = formatPdfPassage(p24);
+    expect(cleaned).not.toContain("Bundesamt für Gesundheit");
+    expect(cleaned).toContain("erhöhten Erkrankungs- und Komplikationsrisiko");
+    expect(cleaned).toContain("Immunschwäche");
+    // Left and right columns are separated sequentially rather than interleaved on the same line
+    const leftHeadingIdx = cleaned.indexOf("d) Herpes Zoster:");
+    const rightHeadingIdx = cleaned.indexOf("Impfschema gegen Herpes Zoster");
+    expect(leftHeadingIdx).toBeGreaterThanOrEqual(0);
+    expect(rightHeadingIdx).toBeGreaterThan(leftHeadingIdx + 200);
+
+    const workbookPassage = [
+      "Key: NE|Herpes zoster (shingles)",
+      "Canton: NE",
+      "Canton name: Neuchâtel",
+      "Vaccine: Herpes zoster (shingles)",
+      "Pharmacist may vaccinate: Allowed",
+      "Min. age: 65",
+      "Prescription needed: No, if the canton's general conditions are met (see Cantons)",
+      "Vaccine-specific note: (empty)",
+      "Source: Arrêté NE",
+      "Source URL: https://www.bag.admin.ch/de/schweizerischer-impfplan",
+      "Source date: 05.09.2023",
+      "Status: Confirmed",
+    ].join("\n");
+    const parsedFr = parseCantonalWorkbookPassage(workbookPassage, "fr")!;
+    expect(parsedFr.fields).toEqual(
+      expect.arrayContaining([
+        { label: "Canton", value: "NE · Neuchâtel" },
+        { label: "Autorisation pharmacie", value: "Autorisé" },
+        { label: "Âge minimal", value: "65 ans" },
+        { label: "Ordonnance", value: "Non, si les conditions générales cantonales sont remplies" },
+      ]),
+    );
+    expect(parsedFr.fields.some((f) => f.value.includes("(empty)"))).toBe(false);
+    expect(parsedFr.link?.url).toBe("https://www.bag.admin.ch/de/schweizerischer-impfplan");
+
+    const formattedFr = formatOfficialSources(
+      [
+        {
+          document: "Schweizerischer Impfplan 2026",
+          version_date: "Stand Februar 2026",
+          passage: p24,
+        },
+        {
+          document: "Cantonal table: vaccinations allowed in pharmacies (8 vaccines × 26 cantons)",
+          version_date: "Freeze date 02.12.2026",
+          passage: workbookPassage,
+        },
+      ],
+      "herpes_zoster",
+      "fr",
+    );
+    expect(formattedFr[0]).toMatchObject({
+      title: "Plan de vaccination suisse 2026 (OFSP / CFV)",
+      originalTitle: "Schweizerischer Impfplan 2026",
+      version: "État février 2026",
+      originalLang: "DE",
+    });
+    expect(formattedFr[0]!.summary).toContain("65 ans");
+    expect(formattedFr[1]).toMatchObject({
+      title: "Règle cantonale (vaccin en pharmacie)",
+      version: "Gel des données 02.12.2026",
+      originalLang: "EN",
+    });
+
+    // All cantonal workbook Status, General conditions, and Source annotations localize in IT/FR/DE
+    const beGeneralPassage = [
+      "Canton: BE",
+      "Canton name: Bern",
+      "General conditions: Healthy persons from 16 (GesV Art. 19). Since 01.01.2026: influenza, TBE, hepatitis A/B, diphtheria, tetanus, pertussis, polio, COVID-19 and further vaccinations per the Swiss vaccination plan.",
+      "Source: Gesundheitsverordnung BE (BSG 811.111) Art. 19; summary by Apothekerverband des Kantons Bern",
+      "Source URL: https://apobern.ch/dienstleistungen/",
+      "Source date: 01.01.2026",
+      "Status: Confirmed (cantonal text + pharmaSuisse)",
+    ].join("\n");
+    const parsedBeIt = parseCantonalWorkbookPassage(beGeneralPassage, "it")!;
+    expect(parsedBeIt.fields).toEqual(
+      expect.arrayContaining([
+        { label: "Stato di verifica", value: "Confermato (testo cantonale + pharmaSuisse)" },
+        {
+          label: "Fonte cantonale",
+          value: "Gesundheitsverordnung BE (BSG 811.111) Art. 19; sintesi: Apothekerverband des Kantons Bern",
+        },
+      ]),
+    );
+    expect(
+      parsedBeIt.fields.find((f) => f.label === "Condizioni generali")?.value,
+    ).toContain("Persone sane dai 16 anni");
+    expect(parsedBeIt.link).toEqual({
+      label: "Fonte cantonale (apobern.ch)",
+      url: "https://apobern.ch/dienstleistungen/",
+    });
   });
   it("blocks on an invalid birth date", () => {
     const p = demoSession("B1");

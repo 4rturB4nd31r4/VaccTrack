@@ -112,6 +112,7 @@ const ALIAS_GROUPS: [readonly string[], readonly string[]][] = [
     ],
   ],
   [["MEN_B"], ["Bexsero", "Trumenba", "MenB", "Men B", "Meningokokken B", "Méningocoques B"]],
+  [["MEN_C"], ["MenC", "Men C", "Menjugate", "NeisVac-C", "Meningitec", "Meningokokken C", "Méningocoques C"]],
   [["RSV"], ["RSV", "VRS", "Arexvy", "Abrysvo", "mRESVIA", "mResvia"]],
   [["HAV"], ["Hepatitis A", "Hépatite A", "Havrix", "HAV"]],
   [["HBV"], ["Engerix-B", "Engerix-B 20", "Engerix-B 10", "Hepatitis B", "Hépatite B", "HBV"]],
@@ -149,7 +150,7 @@ const VACCINE_ANTIGENS: Record<VaccineKey, readonly string[]> = {
   herpes_zoster: ["HZ", "HERPES_ZOSTER"],
   dt_dtpa: ["d", "D", "T", "pa", "Pa"],
   pneumococcal: ["PNEUMO", "PNEUMOCOCCAL"],
-  meningococcal: ["MEN_ACWY", "MEN_B", "MENINGOCOCCAL_A", "MENINGOCOCCAL_B", "MENINGOCOCCAL_C"],
+  meningococcal: ["MEN_ACWY", "MEN_B", "MEN_C", "MENINGOCOCCAL_A", "MENINGOCOCCAL_B", "MENINGOCOCCAL_C"],
   rsv: ["RSV"],
 };
 
@@ -170,6 +171,7 @@ export const SELECTABLE_ANTIGENS = [
   "PNEUMO",
   "MEN_ACWY",
   "MEN_B",
+  "MEN_C",
   "RSV",
   "MMR",
   "Hib",
@@ -178,7 +180,7 @@ export const SELECTABLE_ANTIGENS = [
   "HPV",
 ] as const;
 
-const UNCERTAIN_LABEL = /[?…]|\.\.\.|\[(?:illegible|unclear|illisible|unleserlich)\]/i;
+const UNCERTAIN_LABEL = /[?…]|\.\.|\[(?:illegible|unclear|illisible|unleserlich)\]/i;
 
 export function inferAntigensFromLabel(raw: string): string[] | null {
   if (UNCERTAIN_LABEL.test(raw)) return null;

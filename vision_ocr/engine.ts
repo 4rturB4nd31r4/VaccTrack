@@ -32,7 +32,8 @@ from a nearby row, the section heading, an expected schedule, a sticker expiry d
   add 'date' to uncertain_fields solely because a clearly legible date is year-only (e.g. '1968')
   or month-and-year (e.g. '06.2004'). Report transcription confidence from 0 to 1, or null if unavailable.
 - For each row, provide a tight rectangle covering its visible cells in region when you
-  can locate it. Use x and y for the top-left corner, plus width and height, normalized
+  can locate it, plus cell-level date_region (date column) and vaccine_region (vaccine/brand column)
+  when clearly distinguishable. Use x and y for the top-left corner, plus width and height, normalized
   from 0 to 1 relative to the entire image canvas (including any outer desk or white margins
   around the booklet, and both pages when a double-page spread is shown). Otherwise use null.
 

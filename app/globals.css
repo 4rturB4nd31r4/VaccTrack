@@ -96,21 +96,27 @@
   }
 
   button:not(:disabled),
-  [role="button"],
-  [role="radio"],
-  [role="tab"],
-  [role="option"],
-  [role="combobox"],
-  [role="menuitem"],
-  [cmdk-item],
+  a[href],
+  input[type="checkbox"]:not(:disabled),
+  input[type="radio"]:not(:disabled),
+  [role="button"]:not([aria-disabled="true"]),
+  [role="radio"]:not([aria-disabled="true"]),
+  [role="tab"]:not([aria-disabled="true"]),
+  [role="option"]:not([aria-disabled="true"]),
+  [role="combobox"]:not([aria-disabled="true"]),
+  [role="menuitem"]:not([aria-disabled="true"]),
+  [cmdk-item]:not([data-disabled="true"]),
+  [data-radix-collection-item]:not([data-disabled]),
   summary,
   label[for],
-  select {
+  select:not(:disabled) {
     cursor: pointer;
   }
 
   :disabled,
-  [aria-disabled="true"] {
+  [aria-disabled="true"],
+  [data-disabled="true"],
+  [data-disabled=""] {
     cursor: not-allowed;
   }
 
@@ -124,7 +130,7 @@
   }
 
   button:not(:disabled):active,
-  [role="button"]:active {
+  [role="button"]:not([aria-disabled="true"]):active {
     transform: scale(0.97);
   }
 
@@ -150,7 +156,21 @@
   }
 }
 
+@page {
+  size: A4;
+  margin: 12mm;
+}
+
 @media print {
+  * {
+    print-color-adjust: exact;
+    -webkit-print-color-adjust: exact;
+  }
+
+  body {
+    background-color: #ffffff;
+  }
+
   .no-print {
     display: none !important;
   }

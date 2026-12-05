@@ -678,4 +678,99 @@ describe("native booklet API", () => {
     const goodAntigen = await evaluate(evaluationRequest(merged));
     expect(goodAntigen.status).toBe(200);
   });
+
+  it("maps MenC to MEN_C, resolves nationwide Swiss postcodes, extracts/derives field_regions, and allows confirming OTHER travel vaccines", async () => {
+    vi.stubEnv("VISION_OCR_API_URL", localVision);
+    vi.stubEnv("VISION_OCR_MODEL", "test-model");
+    vi.stubEnv("VISION_OCR_API_KEY", "");
+    const dateCell = { x: 0.52, y: 0.21, width: 0.08, height: 0.07 };
+    const vaccineCell = { x: 0.61, y: 0.21, width: 0.15, height: 0.07 };
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json({
+      choices: [{
+        finish_reason: "stop",
+        message: {
+          content: JSON.stringify({
+            image_needs_review: false,
+            patient: {
+              birth_date_raw: "14.03.1992",
+              birth_date_confidence: 0.98,
+              postal_code: "1201 Genève",
+              allergies: [],
+              remarks: null,
+              needs_review: false,
+              birth_date_region: region,
+              postal_code_region: region,
+            },
+            doses: [
+              {
+                page_section: "Meningokokken",
+                date_raw: "15.05.2020",
+                vaccine_raw: "NeisVac-C",
+                lot_number: null,
+                has_official_stamp: true,
+                notes: null,
+                confidence: 0.98,
+                needs_review: false,
+                uncertain_fields: [],
+                region: { x: 0.52, y: 0.21, width: 0.37, height: 0.078 },
+                date_region: dateCell,
+                vaccine_region: vaccineCell,
+              },
+              {
+                page_section: "Reise",
+                date_raw: "10.06.2024",
+                vaccine_raw: "Stamaril",
+                lot_number: null,
+                has_official_stamp: true,
+                notes: null,
+                confidence: 0.96,
+                needs_review: false,
+                uncertain_fields: [],
+                region: { x: 0.52, y: 0.31, width: 0.37, height: 0.078 },
+              },
+            ],
+          }),
+        },
+      }],
+    })));
+
+    const example = new URL("../../public/booklets/B1_Meier_p1-2.jpg", import.meta.url);
+    const bytes = await readFile(example);
+    const form = new FormData();
+    form.append("images", new Blob([new Uint8Array(bytes)], { type: "image/jpeg" }), "B1_Meier_p1-2.jpg");
+    form.append("fictional_data_confirmed", "true");
+    form.append("pharmacy_canton", "");
+    form.append("app_language", "fr");
+
+    const res = await extract(new Request(origin + "/api/v1/extract", { method: "POST", body: form }));
+    expect(res.status).toBe(200);
+    const session = await res.json() as VaccineSessionPayload;
+
+    // 1201 Genève auto-selects GE
+    expect(session.patient_extracted.inferred_canton_from_zip).toBe("GE");
+    expect(session.session_context.pharmacy_canton).toBe("GE");
+
+    // Monovalent NeisVac-C maps to MEN_C (NOT MEN_ACWY) and preserves explicit VLM field_regions
+    const mencRow = session.vaccinations_extracted[0]!;
+    expect(mencRow.mapped_antigens).toEqual(["MEN_C"]);
+    expect(mencRow.field_regions).toEqual({
+      date: { page_index: 0, ...dateCell },
+      vaccine: { page_index: 0, ...vaccineCell },
+    });
+
+    // Unrecognized Stamaril gets proportional fallback field_regions derived from its row region
+    const stamarilRow = session.vaccinations_extracted[1]!;
+    expect(stamarilRow.mapped_antigens).toEqual([]);
+    expect(stamarilRow.field_regions?.date?.page_index).toBe(0);
+    expect(stamarilRow.field_regions?.vaccine?.x).toBeGreaterThan(stamarilRow.field_regions!.date!.x);
+
+    // Confirming Stamaril as OTHER allows /api/v1/evaluate to succeed (200) without ignoring the row
+    mencRow.verified_by_pharmacist = true;
+    stamarilRow.mapped_antigens = ["OTHER"];
+    stamarilRow.verified_by_pharmacist = true;
+    vi.stubEnv("OPENAI_API_KEY", "");
+    vi.stubEnv("OPENAI_EVALUATION_MODEL", "");
+    const evalRes = await evaluate(evaluationRequest(session));
+    expect(evalRes.status).toBe(200);
+  });
 });

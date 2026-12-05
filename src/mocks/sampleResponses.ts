@@ -78,6 +78,22 @@ const row = (r: RowIn): VaccinationEntry => {
       r.date_precision === "year_only" ||
       r.date_precision === "month_year" ||
       r.date_precision === "illegible";
+  const src = r.source_region ?? null;
+  const derivedFieldRegions =
+    r.field_regions !== undefined
+      ? r.field_regions
+      : src
+        ? {
+            date: R(src.page_index, src.x, src.y, Number((src.width * 0.24).toFixed(4)), src.height),
+            vaccine: R(
+              src.page_index,
+              Number((src.x + src.width * 0.24).toFixed(4)),
+              src.y,
+              Number((src.width * 0.42).toFixed(4)),
+              src.height,
+            ),
+          }
+        : null;
   return {
     source: "ocr",
     date_parsed: null,
@@ -90,9 +106,10 @@ const row = (r: RowIn): VaccinationEntry => {
     read_status: needs ? "needs_review" : "verified",
     needs_review: needs,
     verified_by_pharmacist: false,
-    source_region: null,
-    field_regions: null,
+    source_region: src,
+    field_regions: derivedFieldRegions,
     ...r,
+    ...(r.field_regions === undefined ? { field_regions: derivedFieldRegions } : {}),
   };
 };
 

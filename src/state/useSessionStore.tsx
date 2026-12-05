@@ -11,6 +11,7 @@ import { ApiError, evaluate, extract, errorCode, usingMock, type ApiErrorCode } 
 
 export type View = "review" | "triage" | "verdict" | "patient";
 export type SelectionOrigin = "panel" | "booklet";
+export type SelectedCellField = "date" | "vaccine";
 
 interface Store {
   payload: VaccineSessionPayload;
@@ -39,9 +40,10 @@ interface Store {
   setHoveredId: (id: string | null) => void;
   clearHover: (id?: string) => void;
   selectedId: string | null;
+  selectedField: SelectedCellField | null;
   selectionOrigin: SelectionOrigin;
   selectionSeq: number;
-  select: (id: string | null, origin?: SelectionOrigin) => void;
+  select: (id: string | null, origin?: SelectionOrigin, field?: SelectedCellField | null) => void;
   focusIds: string[];
   setFocusIds: (ids: string[]) => void;
   clearSelection: () => void;
@@ -52,6 +54,22 @@ interface Store {
 }
 
 const Ctx = createContext<Store | null>(null);
+
+function findRegionForId(payload: VaccineSessionPayload, id: string): Region | null {
+  if (id === CANTON_ANCHOR_ID) {
+    return payload.patient_extracted.inferred_canton_region ?? null;
+  }
+  const vacRegion = payload.vaccinations_extracted.find((v) => v.id === id)?.source_region;
+  if (vacRegion) return vacRegion;
+  for (const field of [
+    payload.patient_extracted.birth_date,
+    payload.patient_extracted.allergies,
+    payload.patient_extracted.remarks,
+  ]) {
+    if (field.anchor_id === id) return field.source_region;
+  }
+  return null;
+}
 
 /** Ephemeral session state. Never persisted (no localStorage or cookies): privacy by design. */
 export function SessionProvider({ children }: { children: ReactNode }) {
@@ -69,8 +87,9 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const evaluationRequest = useRef<AbortController | null>(null);
   const extractionRequest = useRef<AbortController | null>(null);
   const [activePage, setActivePage] = useState(0);
-  const [hoveredId, setHoveredId] = useState<string | null>(null);
+  const [hoveredId, setHoveredIdState] = useState<string | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [selectedField, setSelectedField] = useState<SelectedCellField | null>(null);
   const [selectionOrigin, setSelectionOrigin] = useState<SelectionOrigin>("panel");
   const [selectionSeq, setSelectionSeq] = useState(0);
   const [focusIds, setFocusIds] = useState<string[]>([]);
@@ -89,12 +108,22 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     setCurrentView((current) => (current === "triage" ? "triage" : "review"));
     setP(fn);
   }, [cancelEvaluation]);
+  const setHoveredId = useCallback(
+    (id: string | null) => {
+      setHoveredIdState(id);
+      if (!id) return;
+      const region = findRegionForId(payload, id);
+      if (region) setActivePage(region.page_index);
+    },
+    [payload],
+  );
   const clearHover = useCallback((id?: string) => {
-    setHoveredId((current) => (!id || current === id ? null : current));
+    setHoveredIdState((current) => (!id || current === id ? null : current));
   }, []);
   const clearSelection = useCallback(() => {
     setSelectedId(null);
-    setHoveredId(null);
+    setSelectedField(null);
+    setHoveredIdState(null);
     setFocusIds([]);
   }, []);
   const setView = useCallback((next: View) => {
@@ -153,8 +182,9 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     setEvaluation(null);
     setCurrentView("review");
     setActivePage(0);
-    setHoveredId(null);
+    setHoveredIdState(null);
     setSelectedId(null);
+    setSelectedField(null);
     setFocusIds([]);
     setStarted(true);
   }, [cancelEvaluation]);
@@ -283,8 +313,9 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     setEvaluation(null);
     setCurrentView("review");
     setActivePage(0);
-    setHoveredId(null);
+    setHoveredIdState(null);
     setSelectedId(null);
+    setSelectedField(null);
     setFocusIds([]);
     setStarted(false);
   }, [cancelEvaluation]);
@@ -304,9 +335,9 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       ) {
         return;
       }
-      setHoveredId(null);
+      setHoveredIdState(null);
     };
-    const clear = () => setHoveredId(null);
+    const clear = () => setHoveredIdState(null);
     document.addEventListener("pointermove", onPointerMove, { passive: true });
     document.addEventListener("mouseleave", clear);
     window.addEventListener("blur", clear);
@@ -341,8 +372,9 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   }, [clearSelection, focusIds.length, selectedId]);
 
   const select = useCallback(
-    (id: string | null, origin: SelectionOrigin = "panel") => {
+    (id: string | null, origin: SelectionOrigin = "panel", field: SelectedCellField | null = null) => {
       setSelectedId(id);
+      setSelectedField(id ? field : null);
       setSelectionOrigin(origin);
       setSelectionSeq((seq) => seq + 1);
       if (!id) return;
@@ -350,13 +382,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         setFocusIds([]);
       }
       if (origin === "panel") {
-        const region =
-          id === CANTON_ANCHOR_ID
-            ? payload.patient_extracted.inferred_canton_region
-            : payload.vaccinations_extracted.find((v) => v.id === id)?.source_region ??
-              Object.values(payload.patient_extracted).find(
-                (f) => typeof f === "object" && f !== null && "anchor_id" in f && f.anchor_id === id,
-              )?.source_region;
+        const region = findRegionForId(payload, id);
         if (region) setActivePage(region.page_index);
       }
     },
@@ -391,6 +417,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       setHoveredId,
       clearHover,
       selectedId,
+      selectedField,
       selectionOrigin,
       selectionSeq,
       select,
@@ -421,8 +448,10 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       setView,
       activePage,
       hoveredId,
+      setHoveredId,
       clearHover,
       selectedId,
+      selectedField,
       selectionOrigin,
       selectionSeq,
       select,

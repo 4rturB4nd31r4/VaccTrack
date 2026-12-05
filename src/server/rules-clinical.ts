@@ -4,6 +4,7 @@ import {
   hasUncertainText,
   isConfirmedExtraRow,
   isNegativePatientNote,
+  isOtherVaccineSelection,
   rowHasUncertainNotes,
 } from "@/lib/clinicalNotes";
 import type {
@@ -17,6 +18,7 @@ export {
   hasUncertainText,
   isConfirmedExtraRow,
   isNegativePatientNote,
+  isOtherVaccineSelection,
   rowHasUncertainNotes,
 };
 
@@ -27,7 +29,7 @@ const ANTIGENS: Record<VaccineKey, string[]> = {
   herpes_zoster: ["HZ", "HERPES_ZOSTER"],
   dt_dtpa: ["d", "D", "T", "pa", "Pa"],
   pneumococcal: ["PNEUMO", "PNEUMOCOCCAL"],
-  meningococcal: ["MEN_ACWY", "MEN_B", "MENINGOCOCCAL_A", "MENINGOCOCCAL_B", "MENINGOCOCCAL_C"],
+  meningococcal: ["MEN_ACWY", "MEN_B", "MEN_C", "MENINGOCOCCAL_A", "MENINGOCOCCAL_B", "MENINGOCOCCAL_C"],
   rsv: ["RSV"],
 };
 
@@ -45,8 +47,46 @@ export interface ClinicalInput {
   lang: Lang;
   triage: PharmacistTriage;
   doses: Dose[];
+  partialDoses?: VaccinationEntry[];
   incompleteHistory: boolean;
   clinicalRisk: boolean;
+}
+
+/** Exact calendar bounds [earliest, latest] for a partial-date (year_only or month_year) row. */
+export function partialDateBounds(
+  row: Pick<VaccinationEntry, "date_precision" | "date_year" | "date_month">,
+): { earliest: string; latest: string } | null {
+  if (row.date_precision === "year_only" && row.date_year) {
+    const y = String(row.date_year).padStart(4, "0");
+    return { earliest: `${y}-01-01`, latest: `${y}-12-31` };
+  }
+  if (row.date_precision === "month_year" && row.date_year && row.date_month) {
+    const y = String(row.date_year).padStart(4, "0");
+    const m = String(row.date_month).padStart(2, "0");
+    const endDay = new Date(Date.UTC(row.date_year, row.date_month, 0)).getUTCDate();
+    return { earliest: `${y}-${m}-01`, latest: `${y}-${m}-${String(endDay).padStart(2, "0")}` };
+  }
+  return null;
+}
+
+/**
+ * True when a pharmacist-confirmed partial-date dose is strictly earlier than a confirmed full-date
+ * dose for the same vaccine and has no uncertain clinical notes, so it cannot be the controlling latest dose.
+ */
+export function isSupersededPartialDose(
+  row: VaccinationEntry,
+  sameVaccineFullDates: readonly string[],
+  birth: string | null,
+  ref: string,
+): boolean {
+  if (!row.verified_by_pharmacist || row.read_status === "unverifiable") return false;
+  if (row.date_precision !== "year_only" && row.date_precision !== "month_year") return false;
+  if (rowHasUncertainNotes(row)) return false;
+  const bounds = partialDateBounds(row);
+  if (!bounds) return false;
+  if (bounds.latest > ref) return false;
+  if (birth && bounds.earliest < birth) return false;
+  return sameVaccineFullDates.some((fullDate) => fullDate > bounds.latest);
 }
 
 export interface ClinicalResult {
@@ -117,7 +157,38 @@ function scheduled(
 }
 
 function dt(c: ClinicalInput): ClinicalResult {
-  const { lang, doses, triage, birth, age } = c;
+  if (!c.partialDoses?.length) return dtCore(c, c.doses);
+  const withBound = (which: "earliest" | "latest"): Dose[] => {
+    const combined: Dose[] = [...c.doses];
+    for (const row of c.partialDoses ?? []) {
+      const bounds = partialDateBounds(row);
+      if (!bounds) continue;
+      combined.push({ ...row, date_parsed: bounds[which] });
+    }
+    return [
+      ...new Map(
+        combined
+          .sort((a, b) => a.date_parsed.localeCompare(b.date_parsed))
+          .map((row) => [`${row.date_parsed}|${[...row.mapped_antigens].sort().join(",")}`, row]),
+      ).values(),
+    ];
+  };
+  const earliestResult = dtCore(c, withBound("earliest"));
+  const latestResult = dtCore(c, withBound("latest"));
+  const invariant =
+    earliestResult.status === latestResult.status &&
+    earliestResult.next === latestResult.next &&
+    earliestResult.primaryCatchUp === latestResult.primaryCatchUp &&
+    earliestResult.doctor === latestResult.doctor &&
+    earliestResult.covers === latestResult.covers;
+  if (!invariant || earliestResult.status === "unverifiable" || earliestResult.status === "information_missing") {
+    return result(c.lang, "unverifiable", "formulation", { checkProduct: true });
+  }
+  return latestResult;
+}
+
+function dtCore(c: ClinicalInput, doses: Dose[]): ClinicalResult {
+  const { lang, triage, birth, age } = c;
   if (triage.is_pregnant === true) {
     return result(lang, "information_missing", "pregnancySchedule", { doctor: true });
   }
@@ -492,6 +563,7 @@ function meningococcal(c: ClinicalInput): ClinicalResult {
   const adolescent = doses.filter((dose) => ageOn(c.birth, dose.date_parsed) >= 11);
   const acwy = adolescent.some((dose) =>
     dose.mapped_antigens.includes("MEN_ACWY") ||
+    dose.mapped_antigens.includes("MEN_C") ||
     dose.mapped_antigens.includes("MENINGOCOCCAL_A") ||
     dose.mapped_antigens.includes("MENINGOCOCCAL_C"));
   const menB = adolescent.filter((dose) =>
