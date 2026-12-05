@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   ArrowDown,
   ArrowUp,
@@ -73,13 +73,14 @@ function PatientField({
     });
   return (
     <div
+      id={`panel-${f.anchor_id}`}
       onMouseEnter={() => setHoveredId(f.anchor_id)}
       onMouseLeave={() => setHoveredId(null)}
       onFocus={() => select(f.source_region ? f.anchor_id : null)}
       className={cn(
         "rounded-md border p-2.5 transition-colors",
         flagged && "border-warning bg-warning-soft",
-        isActive && "border-info",
+        isActive && "border-info bg-info-soft ring-2 ring-info/30",
       )}
     >
       <div className="mb-1 flex items-center justify-between gap-2">
@@ -126,9 +127,20 @@ function PatientField({
 }
 
 export function PatientPanel() {
-  const { t, payload, setPayload, birthInput, setBirthInput } = useSession();
+  const { t, payload, setPayload, birthInput, setBirthInput, selectedId, selectionOrigin, selectionSeq } =
+    useSession();
   const pe = payload.patient_extracted;
   const iso = parseSwissDate(birthInput);
+
+  useEffect(() => {
+    if (selectionOrigin !== "booklet" || !selectedId) return;
+    const isPatientField = [pe.birth_date.anchor_id, pe.allergies.anchor_id, pe.remarks.anchor_id].includes(
+      selectedId,
+    );
+    if (!isPatientField) return;
+    const el = document.getElementById(`panel-${selectedId}`);
+    el?.scrollIntoView?.({ behavior: "smooth", block: "center" });
+  }, [pe.allergies.anchor_id, pe.birth_date.anchor_id, pe.remarks.anchor_id, selectedId, selectionOrigin, selectionSeq]);
   const setText = (k: "allergies" | "remarks", v: string) =>
     setPayload((p) => ({
       ...p,
@@ -234,6 +246,7 @@ function Row({ v, dup }: { v: VaccinationEntry; dup: VaccinationEntry | undefine
 
   return (
     <tr
+      id={`panel-${v.id}`}
       onMouseEnter={() => setHoveredId(v.id)}
       onMouseLeave={() => setHoveredId(null)}
       onFocus={() => select(v.source_region ? v.id : null)}
@@ -243,7 +256,7 @@ function Row({ v, dup }: { v: VaccinationEntry; dup: VaccinationEntry | undefine
         tone === "review" && "bg-warning-soft shadow-[inset_3px_0_0_var(--warning)]",
         tone === "bad" && "bg-danger-soft shadow-[inset_3px_0_0_var(--danger)]",
         tone === "ignored" && "opacity-45",
-        active && "bg-info-soft shadow-[inset_3px_0_0_var(--info)]",
+        active && "bg-info-soft shadow-[inset_3px_0_0_var(--info)] ring-1 ring-inset ring-info/40",
         v.source_region && "cursor-pointer",
       )}
     >
@@ -543,12 +556,28 @@ function RowsTable({ rows }: { rows: VaccinationEntry[] }) {
 }
 
 export function ExtractionTable() {
-  const { t, appLang, payload, setPayload } = useSession();
+  const { t, appLang, payload, setPayload, selectedId, selectionOrigin, selectionSeq } = useSession();
+  const [tab, setTab] = useState<"core" | "other">("core");
   const rows = payload.vaccinations_extracted;
   const warnings = payload.extraction_warning_codes?.map((code) => OCR_COPY[appLang][code])
     ?? payload.extraction_warnings ?? [];
   const core = rows.filter((r) => r.in_core_scope);
   const other = rows.filter((r) => !r.in_core_scope);
+
+  useEffect(() => {
+    if (selectionOrigin !== "booklet" || !selectedId) return;
+    const match = rows.find((r) => r.id === selectedId);
+    if (!match) return;
+    const targetTab = match.in_core_scope ? "core" : "other";
+    setTab(targetTab);
+    const frame = window.requestAnimationFrame(() => {
+      document.getElementById(`panel-${match.id}`)?.scrollIntoView?.({
+        behavior: "smooth",
+        block: "center",
+      });
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [rows, selectedId, selectionOrigin, selectionSeq]);
   const addRow = () =>
     setPayload((p) => ({
       ...p,
@@ -585,7 +614,7 @@ export function ExtractionTable() {
           {warnings.map((warning) => <li key={warning}>{warning}</li>)}
         </ul>
       )}
-      <Tabs defaultValue="core">
+      <Tabs value={tab} onValueChange={(next) => setTab(next === "other" ? "other" : "core")}>
         <div className="flex flex-wrap items-center justify-between gap-2">
           <TabsList>
             <TabsTrigger value="core">

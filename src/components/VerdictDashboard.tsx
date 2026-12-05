@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect } from "react";
 import {
   ArrowLeft,
   BookOpenCheck,
@@ -47,17 +48,21 @@ const permTone: Record<PharmacyPermission, string> = {
 };
 
 function Card({ a }: { a: VaccineAssessment }) {
-  const { t, appLang, setFocusIds, focusIds, select } = useSession();
+  const { t, appLang, setFocusIds, focusIds, select, hoveredId, selectedId } = useSession();
   const focused =
     a.related_vaccination_ids.length > 0 &&
     a.related_vaccination_ids.every((id) => focusIds.includes(id));
+  const activeId = hoveredId ?? selectedId;
+  const linked = Boolean(activeId && a.related_vaccination_ids.includes(activeId));
   return (
     <article
+      id={`verdict-${a.vaccine_key}`}
       className={cn(
-        "flex flex-col rounded-lg border bg-card p-4 shadow-panel",
+        "flex flex-col rounded-lg border bg-card p-4 shadow-panel transition-colors",
         a.status === "booster_due" || a.status === "catch_up_needed"
           ? "border-l-4 border-l-primary"
           : "",
+        linked && "border-info bg-info-soft/40 ring-2 ring-info/30",
       )}
     >
       <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-2">
@@ -209,7 +214,32 @@ function Card({ a }: { a: VaccineAssessment }) {
 }
 
 export function VerdictDashboard() {
-  const { t, evaluation, setView, payload, setPayload, setFocusIds, runEvaluation, isMockSession } = useSession();
+  const {
+    t,
+    evaluation,
+    setView,
+    payload,
+    setPayload,
+    setFocusIds,
+    runEvaluation,
+    isMockSession,
+    selectedId,
+    selectionOrigin,
+    selectionSeq,
+  } = useSession();
+
+  useEffect(() => {
+    if (!evaluation || selectionOrigin !== "booklet" || !selectedId) return;
+    const match = evaluation.vaccine_assessments.find((a) =>
+      a.related_vaccination_ids.includes(selectedId),
+    );
+    if (!match) return;
+    document.getElementById(`verdict-${match.vaccine_key}`)?.scrollIntoView?.({
+      behavior: "smooth",
+      block: "center",
+    });
+  }, [evaluation, selectedId, selectionOrigin, selectionSeq]);
+
   if (!evaluation) return null;
   return (
     <section className="space-y-4">

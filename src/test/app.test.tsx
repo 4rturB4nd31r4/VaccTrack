@@ -6,7 +6,7 @@ import { SessionProvider, useSession } from "@/state/useSessionStore";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { useEffect } from "react";
-import { BookletViewer } from "@/components/BookletViewer";
+import { BookletViewer, computeFitZoomScale } from "@/components/BookletViewer";
 import { ExtractionTable, PatientPanel } from "@/components/ExtractionTable";
 import { TriagePanel } from "@/components/TriagePanel";
 import { VerdictDashboard } from "@/components/VerdictDashboard";
@@ -62,7 +62,7 @@ describe("VaccineNavigatorApp UI flow", () => {
     expect(screen.getByText("05.12.2026")).toBeInTheDocument();
     expect(screen.getByText("Impfausweis hinzufügen")).toBeInTheDocument();
     expect(screen.getByText(/© 2026 Team Amazon\.ia/)).toBeInTheDocument();
-    expect(screen.getByText(/Artur, Henrique, PLL/)).toBeInTheDocument();
+    expect(screen.getByText(DICTS.de.footerAuthors)).toBeInTheDocument();
     expect(screen.queryByText(/openai/i)).not.toBeInTheDocument();
   });
 
@@ -223,5 +223,139 @@ describe("VaccineNavigatorApp UI flow", () => {
 
     expect(tdPurBox?.className).toContain("border-info");
     expect(allergiesBox?.className).not.toContain("border-info");
+  });
+
+  it("highlights the corresponding right-panel row, patient textbox, or bonus tab when clicking orange, green, blue, or red booklet regions", async () => {
+    const qc = new QueryClient();
+    const Wrapper = () => {
+      const { load, setActivePage } = useSession();
+      useEffect(() => {
+        const s = demoSession("B1");
+        s.session_context.app_language = "en";
+        s.session_context.patient_language = "en";
+        // Make vac_02 green (confirmed) and vac_08 (bonus MMR-II on page 1) green, keep vac_01 orange (needs_review) and vac_12 red (unverifiable)
+        s.vaccinations_extracted = s.vaccinations_extracted.map((v) =>
+          v.id === "vac_02" || v.id === "vac_08" ? { ...v, verified_by_pharmacist: true } : v,
+        );
+        // Make allergies orange (needs_review) on page 0
+        s.patient_extracted.allergies = {
+          ...s.patient_extracted.allergies,
+          value: "Penicillin?",
+          needs_review: true,
+          read_status: "needs_review",
+          verified_by_pharmacist: false,
+        };
+        load(s);
+      }, [load]);
+      return (
+        <>
+          <button type="button" onClick={() => setActivePage(1)}>
+            go-page-2
+          </button>
+          <BookletViewer />
+          <PatientPanel />
+          <ExtractionTable />
+          <TriagePanel />
+        </>
+      );
+    };
+
+    render(
+      <QueryClientProvider client={qc}>
+        <SessionProvider>
+          <TooltipProvider>
+            <Wrapper />
+          </TooltipProvider>
+        </SessionProvider>
+      </QueryClientProvider>,
+    );
+
+    // 1. Click orange needs_review vaccine box (vac_01) -> highlights vac_01 row on right panel
+    const orangeVacBox = await screen.findByRole("button", { name: "16.6.92 · DiTePer + Polio" });
+    fireEvent.mouseDown(orangeVacBox, { clientX: 10, clientY: 10 });
+    fireEvent.click(orangeVacBox, { clientX: 10, clientY: 10 });
+    expect(document.getElementById("panel-vac_01")?.className).toContain("bg-info-soft");
+
+    // 2. Dragging across green box (> 6px) must NOT change selection
+    const greenVacBox = screen.getByRole("button", { name: "20.8.92 · DiTePer + Polio" });
+    fireEvent.mouseDown(greenVacBox, { clientX: 10, clientY: 10 });
+    fireEvent.click(greenVacBox, { clientX: 40, clientY: 10 });
+    expect(document.getElementById("panel-vac_01")?.className).toContain("bg-info-soft");
+    expect(document.getElementById("panel-vac_02")?.className).not.toContain("bg-info-soft");
+
+    // 3. Genuine click on green verified box (vac_02) -> highlights vac_02 row on right panel
+    fireEvent.mouseDown(greenVacBox, { clientX: 10, clientY: 10 });
+    fireEvent.click(greenVacBox, { clientX: 12, clientY: 11 });
+    expect(document.getElementById("panel-vac_02")?.className).toContain("bg-info-soft");
+    expect(document.getElementById("panel-vac_01")?.className).not.toContain("bg-info-soft");
+
+    // 4. Hover & click neutral (non-permanently highlighted) Remarks field -> previews blue on hover and selects on click
+    const remarksBox = screen.getByRole("button", { name: DICTS.de.remarks });
+    fireEvent.mouseEnter(remarksBox);
+    expect(remarksBox.className).toContain("border-info");
+    expect(document.getElementById("panel-patient_remarks")?.className).toContain("bg-info-soft");
+    fireEvent.mouseDown(remarksBox, { clientX: 5, clientY: 5 });
+    fireEvent.click(remarksBox, { clientX: 5, clientY: 5 });
+    fireEvent.mouseLeave(remarksBox);
+    expect(document.getElementById("panel-patient_remarks")?.className).toContain("bg-info-soft");
+
+    // 4b. Hover & click neutral (non-permanently highlighted) vaccination row (vac_03) -> previews blue and selects row on right panel
+    const neutralVacBox = screen.getByRole("button", { name: "22.10.92 · DiTePer + Polio" });
+    expect(neutralVacBox.className).toContain("border-transparent");
+    fireEvent.mouseEnter(neutralVacBox);
+    expect(neutralVacBox.className).toContain("border-info");
+    expect(document.getElementById("panel-vac_03")?.className).toContain("bg-info-soft");
+    fireEvent.mouseDown(neutralVacBox, { clientX: 8, clientY: 8 });
+    fireEvent.click(neutralVacBox, { clientX: 8, clientY: 8 });
+    fireEvent.mouseLeave(neutralVacBox);
+    expect(document.getElementById("panel-vac_03")?.className).toContain("bg-info-soft");
+
+    // 5. Click orange patient field box (Allergies) -> highlights Allergies card on right panel
+    const allergiesBox = screen.getByRole("button", { name: DICTS.de.allergies });
+    fireEvent.mouseDown(allergiesBox, { clientX: 5, clientY: 5 });
+    fireEvent.click(allergiesBox, { clientX: 5, clientY: 5 });
+    expect(document.getElementById("panel-patient_allergies")?.className).toContain("bg-info-soft");
+
+    // 6. Switch to page 2: click red unverifiable box (vac_12) -> highlights vac_12 row
+    fireEvent.click(screen.getByRole("button", { name: "go-page-2" }));
+    const redBox = await screen.findByRole("button", { name: "19/1.16 · FSME Immun" });
+    fireEvent.mouseDown(redBox, { clientX: 10, clientY: 10 });
+    fireEvent.click(redBox, { clientX: 10, clientY: 10 });
+    expect(document.getElementById("panel-vac_12")?.className).toContain("bg-info-soft");
+
+    // 7. Click green bonus-vaccine box (vac_08, MMR-II) -> switches to "Other vaccines" tab and highlights row
+    const bonusBox = screen.getByRole("button", { name: "28.5.93 · MMR-II" });
+    fireEvent.mouseDown(bonusBox, { clientX: 10, clientY: 10 });
+    fireEvent.click(bonusBox, { clientX: 10, clientY: 10 });
+    await waitFor(() => {
+      expect(document.getElementById("panel-vac_08")?.className).toContain("bg-info-soft");
+    });
+  });
+
+  it("computes a fit zoom scale that keeps the entire clicked region inside the viewport", () => {
+    // Wide Allergies box when viewport is already zoomed to 2.5x: unscaled element is 210x51 inside 500x500
+    const allergiesScale = computeFitZoomScale(
+      { width: 0.42, height: 0.14 },
+      { wrapperWidth: 500, wrapperHeight: 500, elWidth: 525, elHeight: 127.5, currentScale: 2.5 },
+    );
+    expect(210 * allergiesScale).toBeLessThanOrEqual(500 * 0.85 + 0.01);
+    expect(51 * allergiesScale).toBeLessThanOrEqual(500 * 0.85 + 0.01);
+    expect(allergiesScale).toBeGreaterThanOrEqual(1.5);
+
+    // Tall region inside a shorter viewport: unscaled element is 225x260 inside 500x320
+    const tallScale = computeFitZoomScale(
+      { width: 0.45, height: 0.7 },
+      { wrapperWidth: 500, wrapperHeight: 320, elWidth: 225, elHeight: 260, currentScale: 1 },
+    );
+    expect(225 * tallScale).toBeLessThanOrEqual(500 * 0.85 + 0.01);
+    expect(260 * tallScale).toBeLessThanOrEqual(320 * 0.85 + 0.01);
+
+    // Compact field (Date of birth) zooms in cleanly without exceeding max 3x
+    const dobScale = computeFitZoomScale(
+      { width: 0.2, height: 0.05 },
+      { wrapperWidth: 500, wrapperHeight: 500, elWidth: 100, elHeight: 18, currentScale: 1 },
+    );
+    expect(dobScale).toBeGreaterThan(2);
+    expect(dobScale).toBeLessThanOrEqual(3);
   });
 });
