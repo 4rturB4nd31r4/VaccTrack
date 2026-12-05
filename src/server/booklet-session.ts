@@ -1,6 +1,7 @@
 import {
   applyDateInferenceConfidence,
-  formatInferredDate,
+  formatNormalizedDate,
+  formatSwissDate,
   isTwoDigitYearRaw,
   parseRawDate,
 } from "@/lib/dates";
@@ -85,7 +86,14 @@ function wireDose(
       : datePrecision === "month_year" && month
         ? Number(month)
         : null;
-  const expandedDate = inferred ? formatInferredDate(inferred) : null;
+  const expandedDate = inferred?.year_inferred ? formatNormalizedDate(inferred) : null;
+  const normalizedDate =
+    expandedDate ??
+    (datePrecision === "full" && parsedDate
+      ? formatSwissDate(parsedDate)
+      : datePrecision === "month_year" && dateMonth && dateYear
+        ? `${String(dateMonth).padStart(2, "0")}.${dateYear}`
+        : null);
   const rawConfidence = dose.confidence ?? 0;
   const confidence = inferred
     ? applyDateInferenceConfidence(rawConfidence, inferred)
@@ -96,7 +104,7 @@ function wireDose(
     id: "page_" + index + "_" + dose.id,
     source: "ocr",
     page_section: dose.page_section ?? "—",
-    date_raw: expandedDate ?? rawDate,
+    date_raw: normalizedDate ?? rawDate,
     date_parsed: parsedDate,
     date_year: dateYear,
     date_month: dateMonth,
@@ -169,6 +177,9 @@ export function buildBookletSession(
         areaOnPage(patient.birth_date_region, index),
       ),
       inferred_canton_from_zip: patient.inferred_canton_from_zip,
+      inferred_canton_region: patient.inferred_canton_from_zip
+        ? areaOnPage(patient.postal_code_region, index)
+        : null,
       allergies: patientField(
         "patient_allergies",
         patient.allergies.join(", ") || null,

@@ -7,6 +7,7 @@ import {
 import { emptyTriage } from "./review";
 
 export const REFERENCE_DATE = "2026-12-05";
+export const CANTON_ANCHOR_ID = "patient_canton";
 
 export function createManualRow(): VaccinationEntry {
   return {

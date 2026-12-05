@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import {
   ArrowDown,
+  ArrowRight,
   ArrowUp,
   ArrowUpDown,
   Check,
@@ -23,7 +24,7 @@ import { useSession } from "@/state/useSessionStore";
 import type { ExtractedField, VaccinationEntry } from "@/types/contract";
 import {
   applyDateInferenceConfidence,
-  formatInferredDate,
+  formatNormalizedDate,
   formatSwissDate,
   isTwoDigitYearRaw,
   maskSwissDate,
@@ -33,7 +34,14 @@ import {
 import { Textarea } from "@/components/ui/textarea";
 import { READ_LABELS, fmt } from "@/lib/i18n";
 import { OCR_COPY } from "@/lib/ocrCopy";
-import { confirmAllEntries, hasUnconfirmedEntries, isRowConfirmable, rowBlocks } from "@/lib/review";
+import {
+  canProceedToTriage,
+  confirmAllEntries,
+  getBlockers,
+  hasUnconfirmedEntries,
+  isRowConfirmable,
+  rowBlocks,
+} from "@/lib/review";
 import { createManualRow } from "@/lib/session";
 import { inferAntigensFromLabel } from "@/lib/vaccineMap";
 import { cn } from "@/lib/utils";
@@ -208,7 +216,7 @@ export function PatientPanel() {
                         birthIso: parsed,
                         referenceDate: p.session_context.reference_date,
                       });
-                      const expanded = formatInferredDate(inferred);
+                      const expanded = inferred.year_inferred ? formatNormalizedDate(inferred) : null;
                       const baseConfidence = row.source === "manual" ? 1 : (row.ocr_confidence ?? row.confidence);
                       return {
                         ...row,
@@ -316,7 +324,7 @@ function Row({ v, dup }: { v: VaccinationEntry; dup: VaccinationEntry | undefine
       onFocus={() => select(v.source_region ? v.id : null)}
       onClick={() => select(v.source_region ? v.id : null)}
       className={cn(
-        "border-b align-top transition-colors [&>td]:px-2 [&>td]:py-2",
+        "border-b align-top transition-colors last:border-b-0 [&>td]:px-2 [&>td]:py-2",
         tone === "review" && "bg-warning-soft shadow-[inset_3px_0_0_var(--warning)]",
         tone === "bad" && "bg-danger-soft shadow-[inset_3px_0_0_var(--danger)]",
         tone === "ignored" && "opacity-45",
@@ -333,13 +341,13 @@ function Row({ v, dup }: { v: VaccinationEntry; dup: VaccinationEntry | undefine
           onBlur={() => {
             if (dateDraft === v.date_raw) return;
             const parsed = parseRawDate(dateDraft, { birthIso, referenceDate });
-            const expanded = formatInferredDate(parsed);
-            const nextDateRaw = expanded ?? dateDraft;
+            const normalized = formatNormalizedDate(parsed);
+            const nextDateRaw = normalized ?? dateDraft;
             const baseConfidence = v.source === "manual" ? 1 : (v.ocr_confidence ?? v.confidence);
             setDateDraft(nextDateRaw);
             update({
               date_raw: nextDateRaw,
-              date_inferred_from: expanded ? dateDraft.trim() : undefined,
+              date_inferred_from: parsed.year_inferred ? dateDraft.trim() : undefined,
               date_parsed: parsed.date_parsed,
               date_year: parsed.date_year,
               date_month: parsed.date_month,
@@ -610,13 +618,13 @@ function RowsTable({ rows }: { rows: VaccinationEntry[] }) {
   }
   if (!rows.length) {
     return (
-      <p className="rounded-md border border-dashed p-6 text-center text-sm text-muted-foreground">
+      <p className="p-6 text-center text-sm text-muted-foreground">
         {t.emptyRows}
       </p>
     );
   }
   return (
-    <div className="overflow-x-auto rounded-md border bg-card">
+    <div className="overflow-x-auto">
       <table className="w-full min-w-[860px] text-sm">
         <thead className="bg-muted text-left text-xs text-muted-foreground [&_th]:px-1 [&_th]:py-1 [&_th]:font-medium">
           <tr>
@@ -665,11 +673,30 @@ function RowsTable({ rows }: { rows: VaccinationEntry[] }) {
 }
 
 export function ExtractionTable() {
-  const { t, appLang, payload, setPayload, selectedId, selectionOrigin, selectionSeq, clearSelection } = useSession();
+  const {
+    t,
+    appLang,
+    payload,
+    setPayload,
+    birthInput,
+    extractionPending,
+    setView,
+    selectedId,
+    selectionOrigin,
+    selectionSeq,
+    clearSelection,
+  } = useSession();
   const rows = payload.vaccinations_extracted;
   const canConfirmAll = hasUnconfirmedEntries(payload);
   const warnings = payload.extraction_warning_codes?.map((code) => OCR_COPY[appLang][code])
     ?? payload.extraction_warnings ?? [];
+  const b = getBlockers(payload, birthInput);
+  const ok = canProceedToTriage(b);
+  const msgs = [
+    b.birthDateInvalid && t.b_birth,
+    b.birthDateUnconfirmed && t.b_birthConfirm,
+    b.rows.length > 0 && fmt(b.rows.length === 1 ? t.b_rows : t.b_rows_many, { n: b.rows.length }),
+  ].filter(Boolean) as string[];
 
   useEffect(() => {
     if (selectionOrigin !== "booklet" || !selectedId) return;
@@ -719,7 +746,26 @@ export function ExtractionTable() {
           </Button>
         </div>
       </div>
-      <RowsTable rows={rows} />
+      <div className="overflow-hidden rounded-lg border bg-card shadow-panel">
+        <RowsTable rows={rows} />
+        <div className="flex flex-col gap-2 border-t px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
+          <div className="min-w-0 text-xs text-muted-foreground">
+            {msgs.length > 0 && (
+              <>
+                <span className="font-medium text-foreground">{t.blockers}</span> {msgs.join(" · ")}
+              </>
+            )}
+          </div>
+          <Button
+            size="lg"
+            disabled={!ok || extractionPending}
+            onClick={() => setView("triage")}
+            className="shrink-0"
+          >
+            {t.next} <ArrowRight />
+          </Button>
+        </div>
+      </div>
     </section>
   );
 }

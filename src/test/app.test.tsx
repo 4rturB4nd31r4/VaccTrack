@@ -34,12 +34,19 @@ function DemoHarness({ id }: { id: "B1" | "B2" | "B3" | "B4" | "B5" }) {
 
   if (view === "patient") return <PatientExplainer />;
   if (view === "verdict") return <VerdictDashboard />;
+  if (view === "triage") {
+    return (
+      <>
+        <BookletViewer />
+        <TriagePanel />
+      </>
+    );
+  }
   return (
     <>
       <BookletViewer />
       <PatientPanel />
       <ExtractionTable />
-      <TriagePanel />
     </>
   );
 }
@@ -53,11 +60,13 @@ describe("VaccineNavigatorApp UI flow", () => {
   });
   afterEach(() => vi.unstubAllGlobals());
 
-  it("renders the start screen with reference date 05.12.2026, Team Amazon.ia footer, and no OpenAI mention", () => {
+  it("renders the start screen with reference date 05.12.2026, single manual-entry button, Team Amazon.ia footer, and no OpenAI mention", () => {
     render(<VaccineNavigatorApp />);
     expect(screen.getByText("Impf-Navigator")).toBeInTheDocument();
     expect(screen.getByText("05.12.2026")).toBeInTheDocument();
     expect(screen.getByText("Impfausweis hinzufügen")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: DICTS.de.manual })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Kein Ausweis/i })).not.toBeInTheDocument();
     expect(screen.getByText(/© 2026 Team Amazon\.ia/)).toBeInTheDocument();
     expect(screen.getByText(DICTS.de.footerAuthors)).toBeInTheDocument();
     expect(screen.queryByText(/openai/i)).not.toBeInTheDocument();
@@ -80,14 +89,25 @@ describe("VaccineNavigatorApp UI flow", () => {
     const b2Item = await screen.findByRole("menuitem", { name: "B2 · NE" });
     fireEvent.click(b2Item);
 
-    // Loaded B2 mock rows locally
+    // Loaded B2 mock rows locally on the patient & vaccinations screen (triage hidden until Next)
     expect(await screen.findByDisplayValue("Td-pur")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: copy.evaluate })).not.toBeInTheDocument();
+    expect(screen.getByText(copy.blockers)).toBeInTheDocument();
+    const nextBtn = screen.getByRole("button", { name: copy.next });
+    expect(nextBtn).toBeDisabled();
     for (const btn of screen.getAllByRole("button", { name: copy.confirm })) {
       fireEvent.click(btn);
     }
+    expect(nextBtn).toBeEnabled();
 
-    // Evaluate locally with mockEngine (zero fetch calls)
-    fireEvent.click(screen.getByRole("button", { name: copy.evaluate }));
+    // Advance to Triage, verify back navigation works, then return and evaluate locally (zero fetch calls)
+    fireEvent.click(nextBtn);
+    const backToExtraction = await screen.findByRole("button", { name: copy.backToExtraction });
+    fireEvent.click(backToExtraction);
+    expect(await screen.findByDisplayValue("Td-pur")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: copy.next }));
+
+    fireEvent.click(await screen.findByRole("button", { name: copy.evaluate }));
     expect(await screen.findByText("67")).toBeInTheDocument();
     expect(screen.getByText(copy.mockNote)).toBeInTheDocument();
 
@@ -112,16 +132,17 @@ describe("VaccineNavigatorApp UI flow", () => {
     // Allergies field should display Penicillin?
     expect(await screen.findByDisplayValue("Penicillin?")).toBeInTheDocument();
 
-    // Run evaluation
-    fireEvent.click(screen.getByRole("button", { name: /Analys/i }));
+    // Move to Triage and run evaluation
+    fireEvent.click(screen.getByRole("button", { name: DICTS.de.next }));
+    fireEvent.click(await screen.findByRole("button", { name: /Analys/i }));
 
     // The dashboard renders the result returned by the API.
     expect(await screen.findByText("78")).toBeInTheDocument();
     expect(screen.getByText("BE")).toBeInTheDocument();
 
-    // Return to the form, update triage, and analyse the updated snapshot.
-    fireEvent.click(screen.getByRole("button", { name: DICTS.de.backToReview }));
-    const group = screen.getByRole("radiogroup", { name: DICTS.de.q_is_pregnant });
+    // Return to triage, update triage, and analyse the updated snapshot.
+    fireEvent.click(screen.getByRole("button", { name: DICTS.de.backToTriage }));
+    const group = await screen.findByRole("radiogroup", { name: DICTS.de.q_is_pregnant });
     fireEvent.click(within(group).getByRole("radio", { name: DICTS.de.no }));
     fireEvent.click(screen.getByRole("button", { name: DICTS.de.evaluate }));
     await screen.findByRole("button", { name: DICTS.de.showPatient });
@@ -167,10 +188,14 @@ describe("VaccineNavigatorApp UI flow", () => {
     });
 
     expect(await screen.findByAltText(`${copy.page} 1`)).toHaveAttribute("src", "blob:fictional-booklet");
-    const analyse = screen.getByRole("button", { name: copy.evaluate });
-    expect(analyse).toBeDisabled();
+    const nextBtn = screen.getByRole("button", { name: copy.next });
+    expect(nextBtn).toBeDisabled();
+    expect(screen.getByText(copy.blockers)).toBeInTheDocument();
     const vaccine = screen.getByDisplayValue(row.vaccine_raw);
     fireEvent.click(within(vaccine.closest("tr")!).getByRole("button", { name: copy.confirm }));
+    expect(nextBtn).toBeEnabled();
+    fireEvent.click(nextBtn);
+    const analyse = await screen.findByRole("button", { name: copy.evaluate });
     expect(analyse).toBeEnabled();
     fireEvent.click(analyse);
     fireEvent.click(await screen.findByRole("button", { name: copy.showPatient }));
@@ -384,7 +409,6 @@ describe("VaccineNavigatorApp UI flow", () => {
         <>
           <PatientPanel />
           <ExtractionTable />
-          <TriagePanel />
         </>
       );
     };
@@ -400,9 +424,9 @@ describe("VaccineNavigatorApp UI flow", () => {
     );
 
     const confirmAllBtn = await screen.findByRole("button", { name: copy.confirmAll });
-    const analyseBtn = screen.getByRole("button", { name: copy.evaluate });
+    const nextBtn = screen.getByRole("button", { name: copy.next });
     expect(confirmAllBtn).toBeEnabled();
-    expect(analyseBtn).toBeDisabled();
+    expect(nextBtn).toBeDisabled();
     expect(screen.getAllByRole("button", { name: copy.confirm }).length).toBeGreaterThan(2);
 
     fireEvent.click(confirmAllBtn);
@@ -411,7 +435,7 @@ describe("VaccineNavigatorApp UI flow", () => {
     expect(screen.queryByRole("button", { name: copy.confirm })).not.toBeInTheDocument();
     // Ignored row stays ignored (Restore button still shown)
     expect(screen.getByRole("button", { name: copy.restore })).toBeInTheDocument();
-    expect(analyseBtn).toBeEnabled();
+    expect(nextBtn).toBeEnabled();
   });
 
   it("keeps triage defaults as Not asked and vaccines all selected, and switches triage with All No / All Not asked", async () => {
@@ -428,9 +452,10 @@ describe("VaccineNavigatorApp UI flow", () => {
     );
 
     await screen.findByDisplayValue("Td-pur");
+    fireEvent.click(screen.getByRole("button", { name: copy.next }));
 
     // Default: all 9 tri-state questions are "Not asked", prescription is "No"
-    const allNotAskedBtn = screen.getByRole("button", { name: copy.allNotAsked });
+    const allNotAskedBtn = await screen.findByRole("button", { name: copy.allNotAsked });
     const allNoBtn = screen.getByRole("button", { name: copy.allNo });
     expect(allNotAskedBtn).toBeDisabled();
     expect(allNoBtn).toBeEnabled();
@@ -552,12 +577,12 @@ describe("VaccineNavigatorApp UI flow", () => {
     fireEvent.click(await screen.findByRole("menuitem", { name: "B5 · VD" }));
     await screen.findByDisplayValue("Bexsero");
 
-    // Quick triage must NOT contain manual Booklet status or any secondary language toggle
+    // Confirm all, advance to triage (no manual Booklet status or secondary language toggle), and evaluate
+    fireEvent.click(screen.getByRole("button", { name: copyDe.confirmAll }));
+    fireEvent.click(screen.getByRole("button", { name: copyDe.next }));
+    expect(await screen.findByRole("button", { name: copyDe.evaluate })).toBeInTheDocument();
     expect(screen.queryByText(copyDe.history)).not.toBeInTheDocument();
     expect(screen.getAllByRole("group")).toHaveLength(1);
-
-    // Confirm all & evaluate -> Verdict displays inferred "Full booklet" status
-    fireEvent.click(screen.getByRole("button", { name: copyDe.confirmAll }));
     fireEvent.click(screen.getByRole("button", { name: copyDe.evaluate }));
     expect(await screen.findByText(new RegExp(copyDe.hist_from_booklet))).toBeInTheDocument();
     expect(screen.getByText(copyDe.hist_desc_from_booklet)).toBeInTheDocument();
@@ -663,7 +688,13 @@ describe("VaccineNavigatorApp UI flow", () => {
     expect(within(ocrRow).getByText("92%")).toBeInTheDocument();
     expect(within(manualRow).getByText("92%")).toBeInTheDocument();
 
-    // 4. Enter a two-digit date before birth (14.5.84) -> fails closed as unverifiable (30%) keeping raw input and red warning
+    // 4. Enter a 4-digit year with single-digit month (14.6.2004) -> normalizes to 14.06.2004 with NO inferred badge
+    fireEvent.change(manualDateInput, { target: { value: "14.6.2004" } });
+    fireEvent.blur(manualDateInput);
+    expect(manualDateInput).toHaveValue("14.06.2004");
+    expect(within(manualRow).queryByText(copy.inferredYear)).not.toBeInTheDocument();
+
+    // 5. Enter a two-digit date before birth (14.5.84) -> fails closed as unverifiable (30%) keeping raw input and red warning
     fireEvent.change(manualDateInput, { target: { value: "14.5.84" } });
     fireEvent.blur(manualDateInput);
     expect(manualDateInput).toHaveValue("14.5.84");
@@ -685,10 +716,11 @@ describe("VaccineNavigatorApp UI flow", () => {
     );
 
     await screen.findByDisplayValue("Bexsero");
+    fireEvent.click(screen.getByRole("button", { name: copy.next }));
 
     // All 8 vaccine chips are enabled and pressed by default
-    const chips = CORE_VACCINES.map((key) =>
-      screen.getByRole("button", { name: VACCINE_NAMES[key].de }),
+    const chips = await Promise.all(
+      CORE_VACCINES.map((key) => screen.findByRole("button", { name: VACCINE_NAMES[key].de })),
     );
     for (const chip of chips) {
       expect(chip).toBeEnabled();
@@ -713,5 +745,66 @@ describe("VaccineNavigatorApp UI flow", () => {
     expect(screen.getByRole("article", { name: VACCINE_NAMES.rsv.de })).toBeInTheDocument();
     expect(screen.queryByRole("article", { name: VACCINE_NAMES.influenza.de })).not.toBeInTheDocument();
     expect(screen.queryByRole("article", { name: VACCINE_NAMES.fsme.de })).not.toBeInTheDocument();
+  });
+
+  it("highlights the booklet postcode region one-way from the canton dropdown only for the inferred option, never from clicking the image", async () => {
+    const qc = new QueryClient();
+    const copy = DICTS.de;
+    render(
+      <QueryClientProvider client={qc}>
+        <SessionProvider>
+          <TooltipProvider>
+            <DemoHarness id="B1" />
+          </TooltipProvider>
+        </SessionProvider>
+      </QueryClientProvider>,
+    );
+
+    await screen.findByDisplayValue("14.06.2004");
+    fireEvent.click(screen.getByRole("button", { name: copy.next }));
+    const cantonCombo = await screen.findByRole("combobox", { name: copy.canton });
+    const cantonBox = document.getElementById("box-patient_canton")!;
+    expect(cantonBox).not.toBeNull();
+
+    // Postcode box on booklet is strictly non-interactive (cannot be clicked/hovered on the image)
+    expect(cantonBox).not.toHaveAttribute("role", "button");
+    expect(cantonBox.className).toContain("pointer-events-none");
+    expect(cantonBox.className).not.toContain("border-info");
+    fireEvent.mouseEnter(cantonBox);
+    fireEvent.click(cantonBox);
+    expect(cantonBox.className).not.toContain("border-info");
+
+    // Hovering the dropdown when 📍 (ZH) is selected highlights the postcode region in blue, and mouseLeave clears it
+    fireEvent.mouseEnter(cantonCombo);
+    expect(cantonBox.className).toContain("border-info");
+    expect(cantonCombo.className).toContain("border-info");
+    fireEvent.mouseLeave(cantonCombo);
+    expect(cantonBox.className).not.toContain("border-info");
+
+    // Clicking the dropdown while 📍 (ZH) is selected highlights the postcode region; selecting a non-📍 canton (BE) clears it
+    fireEvent.click(cantonCombo);
+    expect(cantonBox.className).toContain("border-info");
+    const bernItem = await screen.findByText(/Bern/);
+    fireEvent.click(bernItem);
+    expect(cantonBox.className).not.toContain("border-info");
+
+    // When BE (non-📍) is selected, hovering or clicking the dropdown must NOT highlight the booklet postcode region
+    fireEvent.mouseEnter(cantonCombo);
+    expect(cantonBox.className).not.toContain("border-info");
+    fireEvent.click(cantonCombo);
+    expect(cantonBox.className).not.toContain("border-info");
+
+    // Hovering the 📍 option (ZH) inside the open list previews the region, and selecting it highlights it again
+    const zhItem = (await screen.findByText(/Zürich/)).closest("[cmdk-item]")!;
+    fireEvent.mouseEnter(zhItem);
+    expect(cantonBox.className).toContain("border-info");
+    fireEvent.mouseLeave(zhItem);
+    expect(cantonBox.className).not.toContain("border-info");
+    fireEvent.click(zhItem);
+    expect(cantonBox.className).toContain("border-info");
+
+    // Escape clears the selection highlight
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(cantonBox.className).not.toContain("border-info");
   });
 });

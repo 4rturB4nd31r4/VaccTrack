@@ -81,6 +81,7 @@ export interface ExtractedField {
 export interface PatientExtracted {
   birth_date: ExtractedField;
   inferred_canton_from_zip: string | null;
+  inferred_canton_region?: Region | null;
   allergies: ExtractedField;
   remarks: ExtractedField;
 }

@@ -163,6 +163,7 @@ function extractPatient(raw: VisionPatientHeader): [PatientHeader, string[]] {
     remarks: raw.remarks,
     needs_review: warnings.length > 0,
     birth_date_region: raw.birth_date_region,
+    postal_code_region: raw.postal_code_region,
     allergies_region: raw.allergies_region,
     remarks_region: raw.remarks_region,
   }, warnings];

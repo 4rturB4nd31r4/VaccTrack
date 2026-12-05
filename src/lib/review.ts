@@ -70,8 +70,12 @@ export function getBlockers(p: VaccineSessionPayload, birthDateInput: string): B
   };
 }
 
+export function canProceedToTriage(b: Blockers): boolean {
+  return !b.birthDateInvalid && !b.birthDateUnconfirmed && b.rows.length === 0;
+}
+
 export function canEvaluate(b: Blockers): boolean {
-  return !b.birthDateInvalid && !b.birthDateUnconfirmed && b.rows.length === 0 && !b.noCanton && !b.noVaccines;
+  return canProceedToTriage(b) && !b.noCanton && !b.noVaccines;
 }
 
 /** Infer whether the record is a full booklet, missing booklet info, manually entered, or unknown. */

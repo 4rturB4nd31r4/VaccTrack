@@ -2,13 +2,20 @@ import { describe, expect, it } from "vitest";
 import {
   ageOn,
   applyDateInferenceConfidence,
-  formatInferredDate,
+  formatNormalizedDate,
   isTwoDigitYearRaw,
   maskSwissDate,
   parseRawDate,
   parseSwissDate,
 } from "@/lib/dates";
-import { canEvaluate, emptyTriage, getBlockers, inferHistoryStatus, toWirePayload } from "@/lib/review";
+import {
+  canEvaluate,
+  canProceedToTriage,
+  emptyTriage,
+  getBlockers,
+  inferHistoryStatus,
+  toWirePayload,
+} from "@/lib/review";
 import { emptySession } from "@/lib/session";
 import { inferAntigensFromLabel } from "@/lib/vaccineMap";
 import { mockAnalysis, mockEvaluate } from "@/mocks/mockEngine";
@@ -177,14 +184,22 @@ describe("Two-digit year inference", () => {
     expect(parseRawDate("19/1.16", { birthIso: "1992-03-14", referenceDate: ref }).date_precision).toBe("illegible");
   });
 
-  it("normalizes inferred two-digit demo rows to dd.mm.yyyy, caps confidence, and strips frontend-only fields on wire export", () => {
+  it("normalizes all parsed full/month-year demo rows to dd.mm.yyyy, caps inferred confidence, and strips frontend-only fields on wire export", () => {
     const b1 = demoSession("B1");
     const fsmeRow = b1.vaccinations_extracted.find((v) => v.id === "vac_10");
     const mmrRow = b1.vaccinations_extracted.find((v) => v.id === "vac_09");
+    const hbvRow = b1.vaccinations_extracted.find((v) => v.id === "vac_13");
     expect(fsmeRow?.date_raw).toBe("03.04.2015");
     expect(fsmeRow?.date_inferred_from).toBe("3.4.15");
     expect(mmrRow?.date_raw).toBe("12.09.1997");
     expect(mmrRow?.date_inferred_from).toBe("12.9.97");
+    // 4-digit year with single-digit month (14.6.2004) normalizes to dd.mm.yyyy without being marked inferred
+    expect(hbvRow?.date_raw).toBe("14.06.2004");
+    expect(hbvRow?.date_inferred_from).toBeUndefined();
+
+    const b3 = demoSession("B3");
+    expect(b3.vaccinations_extracted.find((v) => v.id === "b3_vac_02")?.date_raw).toBe("02.07.1990");
+    expect(b3.vaccinations_extracted.find((v) => v.id === "b3_vac_06")?.date_raw).toBe("06.03.2000");
 
     const b5 = demoSession("B5");
     const shortRow = b5.vaccinations_extracted.find((v) => v.id === "b5_vac_01");
@@ -198,9 +213,11 @@ describe("Two-digit year inference", () => {
     expect(fullRow?.ocr_confidence).toBeUndefined();
 
     expect(
-      formatInferredDate(parseRawDate("06.92", { birthIso: "1992-03-14", referenceDate: ref })),
+      formatNormalizedDate(parseRawDate("06.92", { birthIso: "1992-03-14", referenceDate: ref })),
     ).toBe("06.1992");
-    expect(formatInferredDate(parseRawDate("16.06.1992", { referenceDate: ref }))).toBeNull();
+    expect(formatNormalizedDate(parseRawDate("14.6.2004", { referenceDate: ref }))).toBe("14.06.2004");
+    expect(formatNormalizedDate(parseRawDate("6.2004", { referenceDate: ref }))).toBe("06.2004");
+    expect(formatNormalizedDate(parseRawDate("1977", { referenceDate: ref }))).toBeNull();
 
     const wire = toWirePayload(b5);
     expect(
@@ -221,9 +238,16 @@ describe("Evaluate is blocked until review", () => {
     p.session_context.requested_vaccines = [];
     const blockers = getBlockers(p, "30.09.2007");
     expect(blockers.noVaccines).toBe(true);
+    expect(canProceedToTriage(blockers)).toBe(true);
     expect(canEvaluate(blockers)).toBe(false);
 
+    // Missing canton still allows moving from Review to Triage, while blocking final evaluation
+    p.session_context.pharmacy_canton = "";
     p.session_context.requested_vaccines = ["herpes_zoster", "rsv"];
+    expect(canProceedToTriage(getBlockers(p, "30.09.2007"))).toBe(true);
+    expect(canEvaluate(getBlockers(p, "30.09.2007"))).toBe(false);
+
+    p.session_context.pharmacy_canton = "VD";
     expect(canEvaluate(getBlockers(p, "30.09.2007"))).toBe(true);
     expect(mockAnalysis(p).vaccines.map((v) => v.id)).toEqual(["herpes_zoster", "rsv"]);
   });
@@ -336,6 +360,7 @@ describe("GSK fictional booklets (B1–B5) consistency", () => {
       const s = demoSession(d.id);
       expect(s.session_context.pharmacy_canton).toBe(d.canton);
       expect(s.patient_extracted.inferred_canton_from_zip).toBe(d.canton);
+      expect(s.patient_extracted.inferred_canton_region?.page_index).toBe(0);
       expect(s.booklet_pages.length).toBeGreaterThanOrEqual(2);
       for (const pg of s.booklet_pages) {
         expect(pg.src).toMatch(/^\/booklets\/B[1-5]_.*\.jpg$/);

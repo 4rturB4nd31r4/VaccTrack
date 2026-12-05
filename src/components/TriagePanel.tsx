@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { AlertTriangle, Check, ChevronsUpDown, Loader2, ScanSearch } from "lucide-react";
+import { AlertTriangle, ArrowLeft, Check, ChevronsUpDown, Loader2, ScanSearch } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import {
@@ -16,6 +16,7 @@ import { useSession } from "@/state/useSessionStore";
 import { CANTONS, CANTON_CODES } from "@/lib/cantons";
 import { VACCINE_NAMES, fmt } from "@/lib/i18n";
 import { canEvaluate, getBlockers, inferHistoryStatus } from "@/lib/review";
+import { CANTON_ANCHOR_ID } from "@/lib/session";
 import {
   CORE_VACCINES,
   type Lang,
@@ -116,19 +117,42 @@ function CantonPicker({
   inferred: string | null;
   onChange: (v: string) => void;
 }) {
-  const { t } = useSession();
+  const { t, payload, hoveredId, setHoveredId, selectedId, select } = useSession();
   const [open, setOpen] = useState(false);
+  const hasCantonRegion = Boolean(inferred && payload.patient_extracted.inferred_canton_region);
+  const isInferredSelected = Boolean(hasCantonRegion && value === inferred);
+  const activeId = hoveredId ?? selectedId;
+  const isActive = isInferredSelected && activeId === CANTON_ANCHOR_ID;
+
   return (
     <>
-      <Popover open={open} onOpenChange={setOpen}>
+      <Popover
+        open={open}
+        onOpenChange={(nextOpen) => {
+          setOpen(nextOpen);
+          if (!nextOpen && hoveredId === CANTON_ANCHOR_ID) setHoveredId(null);
+        }}
+      >
         <PopoverTrigger asChild>
           <button
+            type="button"
             role="combobox"
             aria-expanded={open}
             aria-label={t.canton}
+            data-selectable-id={isInferredSelected ? CANTON_ANCHOR_ID : undefined}
+            onMouseEnter={() => {
+              if (isInferredSelected) setHoveredId(CANTON_ANCHOR_ID);
+            }}
+            onMouseLeave={() => {
+              if (hoveredId === CANTON_ANCHOR_ID) setHoveredId(null);
+            }}
+            onClick={() => {
+              if (isInferredSelected) select(CANTON_ANCHOR_ID, "panel");
+            }}
             className={cn(
               "flex h-9 w-full items-center justify-between rounded-md border bg-card px-3 text-sm shadow-xs transition-all hover:border-foreground/30",
               !value && "border-primary",
+              isActive && "border-info bg-info-soft ring-2 ring-info/30",
             )}
           >
             <span className="truncate">
@@ -144,26 +168,49 @@ function CantonPicker({
             <ChevronsUpDown className="size-4 shrink-0 opacity-50" />
           </button>
         </PopoverTrigger>
-        <PopoverContent className="w-64 p-0" align="start">
+        <PopoverContent
+          className="w-64 p-0"
+          align="start"
+          data-keep-selection={hasCantonRegion ? "true" : undefined}
+        >
           <Command filter={(v, s) => (v.toLowerCase().includes(s.toLowerCase()) ? 1 : 0)}>
             <CommandInput placeholder={t.cantonSearch} />
             <CommandList>
               <CommandEmpty>{t.cantonNoMatch}</CommandEmpty>
               <CommandGroup>
-                {CANTON_CODES.map((c) => (
-                  <CommandItem
-                    key={c}
-                    value={`${c} ${CANTONS[c]?.name}`}
-                    onSelect={() => {
-                      onChange(c);
-                      setOpen(false);
-                    }}
-                  >
-                    <Check className={cn("size-4", value === c ? "opacity-100" : "opacity-0")} />
-                    <span className="font-mono">{c}</span> · {CANTONS[c]?.name}{" "}
-                    {c === inferred && "📍"}
-                  </CommandItem>
-                ))}
+                {CANTON_CODES.map((c) => {
+                  const isInferredOption = Boolean(hasCantonRegion && c === inferred);
+                  return (
+                    <CommandItem
+                      key={c}
+                      value={`${c} ${CANTONS[c]?.name}`}
+                      onMouseEnter={
+                        isInferredOption ? () => setHoveredId(CANTON_ANCHOR_ID) : undefined
+                      }
+                      onMouseLeave={
+                        isInferredOption
+                          ? () => {
+                              if (hoveredId === CANTON_ANCHOR_ID) setHoveredId(null);
+                            }
+                          : undefined
+                      }
+                      onSelect={() => {
+                        onChange(c);
+                        setOpen(false);
+                        if (isInferredOption) {
+                          select(CANTON_ANCHOR_ID, "panel");
+                        } else {
+                          if (selectedId === CANTON_ANCHOR_ID) select(null);
+                          if (hoveredId === CANTON_ANCHOR_ID) setHoveredId(null);
+                        }
+                      }}
+                    >
+                      <Check className={cn("size-4", value === c ? "opacity-100" : "opacity-0")} />
+                      <span className="font-mono">{c}</span> · {CANTONS[c]?.name}{" "}
+                      {c === inferred && "📍"}
+                    </CommandItem>
+                  );
+                })}
               </CommandGroup>
             </CommandList>
           </Command>
@@ -175,7 +222,18 @@ function CantonPicker({
 }
 
 export function TriagePanel() {
-  const { t, appLang, payload, setPayload, birthInput, runEvaluation, evaluationPending, evaluationError, extractionPending } = useSession();
+  const {
+    t,
+    appLang,
+    payload,
+    setPayload,
+    birthInput,
+    runEvaluation,
+    evaluationPending,
+    evaluationError,
+    extractionPending,
+    setView,
+  } = useSession();
   const ctx = payload.session_context;
   const tri = payload.pharmacist_triage;
   const b = getBlockers(payload, birthInput);
@@ -217,6 +275,17 @@ export function TriagePanel() {
 
   return (
     <section className="space-y-4 rounded-lg border bg-card p-4 shadow-panel">
+      <div>
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          className="-ml-2"
+          onClick={() => setView("review")}
+        >
+          <ArrowLeft /> {t.backToExtraction}
+        </Button>
+      </div>
       <div className="max-w-sm space-y-1">
         <label className="text-xs font-medium text-muted-foreground">{t.canton} *</label>
         <CantonPicker
