@@ -1,3 +1,6 @@
+<img width="1775" height="433" alt="Screenshot From 2026-12-05 23-49-36" src="https://github.com/user-attachments/assets/2a380505-813d-40ec-80e8-6bf2f97783f9" />
+
+
 # VaccTrack (`Amazon.ia`)
 
 Pharmacy-counter decision support for Swiss pharmacists (**GSK × START Hack League Zurich 2026**). A pharmacist uploads or photographs a patient's paper vaccination booklet, reviews extracted entries with bounding-box highlighting, completes tri-state clinical triage, and receives per-vaccine clinical, cantonal-legal, and OKP reimbursement verdicts alongside a brand-neutral plain-language Patient Mode (`DE` / `FR` / `EN` / `IT`).
