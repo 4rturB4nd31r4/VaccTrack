@@ -41,8 +41,12 @@ import {
   canProceedToTriage,
   confirmAllEntries,
   getBlockers,
-  isRowConfirmable,
+  hasIncompleteManualRow,
   isAntigenSelectionValid,
+  isManualDraft,
+  isRowConfirmable,
+  isRowInvalid,
+  isValidCommaList,
   rowBlocks,
 } from "@/lib/review";
 import { createManualRow } from "@/lib/session";
@@ -68,11 +72,13 @@ function PatientField({
   error?: string | null;
   multiline?: boolean;
 }) {
-  const { t, hoveredId, setHoveredId, select, selectedId, setPayload } = useSession();
+  const { t, hoveredId, setHoveredId, clearHover, select, selectedId, setPayload } = useSession();
   const flagged = f.needs_review && !f.verified_by_pharmacist;
   const activeId = hoveredId ?? selectedId;
   const isActive = activeId === f.anchor_id;
-  const confirm = () =>
+  const confirm = () => {
+    if (selectedId === f.anchor_id) select(null);
+    clearHover(f.anchor_id);
     setPayload((p) => {
       const key = (["birth_date", "allergies", "remarks"] as const).find(
         (k) => p.patient_extracted[k].anchor_id === f.anchor_id,
@@ -91,24 +97,28 @@ function PatientField({
         },
       };
     });
+  };
   return (
     <div
       id={`panel-${f.anchor_id}`}
       data-selectable-id={f.anchor_id}
       onMouseEnter={() => setHoveredId(f.anchor_id)}
-      onMouseLeave={() => {
-        if (hoveredId === f.anchor_id) setHoveredId(null);
+      onMouseLeave={() => clearHover(f.anchor_id)}
+      onPointerLeave={() => clearHover(f.anchor_id)}
+      onFocus={(e) => {
+        if (e.target instanceof HTMLElement && e.target.matches("input, textarea")) {
+          select(f.source_region ? f.anchor_id : null);
+        }
       }}
-      onFocus={() => select(f.source_region ? f.anchor_id : null)}
       className={cn(
         "rounded-md border p-2.5 transition-colors",
-        flagged && "border-warning bg-warning-soft",
+        error ? "border-danger bg-danger-soft" : flagged && "border-warning bg-warning-soft",
         isActive && "border-info bg-info-soft ring-2 ring-info/30",
       )}
     >
       <div className="mb-1 flex items-center justify-between gap-2">
         <label className="text-xs font-medium text-muted-foreground">{label}</label>
-        {f.source_region && (
+        {f.source_region && f.confidence > 0 && (
           <Tooltip>
             <TooltipTrigger asChild>
               <span className="font-mono text-[10px] text-muted-foreground">
@@ -127,7 +137,11 @@ function PatientField({
           onChange={(e) => onChange(e.target.value)}
           placeholder={placeholder}
           rows={2}
-          className="min-h-[2.5rem] resize-y bg-card py-1.5 text-sm"
+          aria-invalid={!!error}
+          className={cn(
+            "min-h-[2.5rem] resize-y bg-card py-1.5 text-sm",
+            error && "border-danger/70 focus-visible:border-danger",
+          )}
         />
       ) : (
         <Input
@@ -139,8 +153,8 @@ function PatientField({
           aria-invalid={!!error}
         />
       )}
-      {error && <p className="mt-1 text-xs text-danger">{error}</p>}
-      {flagged && (
+      {error && <p className="mt-1 text-xs font-medium text-danger">{error}</p>}
+      {flagged && !error && (
         <Button size="sm" variant="outline" className="mt-2 h-7 border-warning" onClick={confirm}>
           <Check /> {t.confirm}
         </Button>
@@ -164,7 +178,8 @@ export function PatientPanel() {
     const el = document.getElementById(`panel-${selectedId}`);
     el?.scrollIntoView?.({ behavior: "smooth", block: "center" });
   }, [pe.allergies.anchor_id, pe.birth_date.anchor_id, pe.remarks.anchor_id, selectedId, selectionOrigin, selectionSeq]);
-  const setText = (k: "allergies" | "remarks", v: string) =>
+  const setText = (k: "allergies" | "remarks", v: string) => {
+    const valid = isValidCommaList(v);
     setPayload((p) => ({
       ...p,
       patient_extracted: {
@@ -172,12 +187,15 @@ export function PatientPanel() {
         [k]: {
           ...p.patient_extracted[k],
           value: v.trim() ? v : null,
-          verified_by_pharmacist: true,
-          needs_review: false,
-          read_status: "verified",
+          verified_by_pharmacist: valid,
+          needs_review: !valid,
+          read_status: valid ? "verified" : "unverifiable",
         },
       },
     }));
+  };
+  const allergiesError = !isValidCommaList(pe.allergies.value) ? t.commaListInvalid : null;
+  const remarksError = !isValidCommaList(pe.remarks.value) ? t.commaListInvalid : null;
 
   return (
     <section className="space-y-3">
@@ -245,6 +263,8 @@ export function PatientPanel() {
           label={t.allergies}
           f={pe.allergies}
           value={pe.allergies.value ?? ""}
+          placeholder={t.allergiesHint}
+          error={allergiesError}
           onChange={(v) => setText("allergies", v)}
           multiline
         />
@@ -252,6 +272,8 @@ export function PatientPanel() {
           label={t.remarks}
           f={pe.remarks}
           value={pe.remarks.value ?? ""}
+          placeholder={t.remarksHint}
+          error={remarksError}
           onChange={(v) => setText("remarks", v)}
           multiline
         />
@@ -265,8 +287,18 @@ function dupKey(v: VaccinationEntry) {
 }
 
 function Row({ v, dup }: { v: VaccinationEntry; dup: VaccinationEntry | undefined }) {
-  const { t, appLang, payload, setPayload, setHoveredId, select, selectedId, hoveredId, focusIds } =
-    useSession();
+  const {
+    t,
+    appLang,
+    payload,
+    setPayload,
+    setHoveredId,
+    clearHover,
+    select,
+    selectedId,
+    hoveredId,
+    focusIds,
+  } = useSession();
   const birthIso = payload.patient_extracted.birth_date.value;
   const referenceDate = payload.session_context.reference_date;
   const [dateDraft, setDateDraft] = useState(v.date_raw);
@@ -283,22 +315,26 @@ function Row({ v, dup }: { v: VaccinationEntry; dup: VaccinationEntry | undefine
     }));
   const remove = (id: string) => {
     if (selectedId === id) select(null);
-    if (hoveredId === id) setHoveredId(null);
+    clearHover(id);
     setPayload((p) => ({
       ...p,
       vaccinations_extracted: p.vaccinations_extracted.filter((r) => r.id !== id),
     }));
   };
+  const draft = isManualDraft(v);
+  const invalid = isRowInvalid(v);
   const blocks = rowBlocks(v);
   const antigenValid = isAntigenSelectionValid(v);
   const antigenOptions = possibleAntigensForLabel(v.vaccine_raw);
   const tone = v.ignored
     ? "ignored"
-    : v.verified_by_pharmacist || !blocks
-      ? "ok"
-      : v.read_status === "unverifiable"
+    : draft
+      ? "draft"
+      : invalid
         ? "bad"
-        : "review";
+        : blocks
+          ? "review"
+          : "ok";
   const activeId = hoveredId ?? selectedId;
   const active = focusIds.length > 0 ? focusIds.includes(v.id) : activeId === v.id;
   const inferenceSourceRaw =
@@ -310,8 +346,9 @@ function Row({ v, dup }: { v: VaccinationEntry; dup: VaccinationEntry | undefine
   const inferredReason = inferredDate?.inference_basis
     ? t[`inferredYear_${inferredDate.inference_basis}`]
     : null;
-  const precisionNote =
-    v.date_precision === "year_only"
+  const precisionNote = draft
+    ? null
+    : v.date_precision === "year_only"
       ? t.yearOnly
       : v.date_precision === "month_year"
         ? t.monthYear
@@ -324,13 +361,17 @@ function Row({ v, dup }: { v: VaccinationEntry; dup: VaccinationEntry | undefine
       id={`panel-${v.id}`}
       data-selectable-id={v.id}
       onMouseEnter={() => setHoveredId(v.id)}
-      onMouseLeave={() => {
-        if (hoveredId === v.id) setHoveredId(null);
+      onMouseLeave={() => clearHover(v.id)}
+      onPointerLeave={() => clearHover(v.id)}
+      onFocus={(e) => {
+        if (e.target instanceof HTMLElement && e.target.matches("input, textarea")) {
+          select(v.source_region ? v.id : null);
+        }
       }}
-      onFocus={() => select(v.source_region ? v.id : null)}
       onClick={() => select(v.source_region ? v.id : null)}
       className={cn(
         "border-b align-top transition-colors last:border-b-0 [&>td]:px-2 [&>td]:py-2",
+        tone === "draft" && "bg-muted/35 shadow-[inset_3px_0_0_var(--border)]",
         tone === "review" && "bg-warning-soft shadow-[inset_3px_0_0_var(--warning)]",
         tone === "bad" && "bg-danger-soft shadow-[inset_3px_0_0_var(--danger)]",
         tone === "ignored" && "opacity-45",
@@ -342,10 +383,63 @@ function Row({ v, dup }: { v: VaccinationEntry; dup: VaccinationEntry | undefine
       <td className="w-32">
         <Input
           value={dateDraft}
+          placeholder={v.source === "manual" ? t.birthDateHint : undefined}
           onClick={(e) => e.stopPropagation()}
-          onChange={(e) => setDateDraft(e.target.value)}
+          onChange={(e) => {
+            const val = e.target.value;
+            setDateDraft(val);
+            if (!val.trim()) {
+              update({
+                date_raw: "",
+                date_inferred_from: undefined,
+                date_parsed: null,
+                date_year: null,
+                date_month: null,
+                date_precision: "illegible",
+                read_status: v.source === "manual" ? "needs_review" : "unverifiable",
+                needs_review: true,
+                verified_by_pharmacist: false,
+              });
+              return;
+            }
+            const fullIso = parseSwissDate(val);
+            if (fullIso && val.trim().length >= 8) {
+              const [y, m] = fullIso.split("-");
+              update({
+                date_raw: val,
+                date_inferred_from: undefined,
+                date_parsed: fullIso,
+                date_year: Number(y),
+                date_month: Number(m),
+                date_precision: "full",
+                read_status: "needs_review",
+                needs_review: true,
+                verified_by_pharmacist: false,
+              });
+            }
+          }}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") e.currentTarget.blur();
+          }}
           onBlur={() => {
-            if (dateDraft === v.date_raw) return;
+            const needsNormalize =
+              dateDraft !== v.date_raw ||
+              Boolean(v.date_parsed && formatSwissDate(v.date_parsed) !== dateDraft);
+            if (!needsNormalize) return;
+            if (!dateDraft.trim() && v.source === "manual") {
+              update({
+                date_raw: "",
+                date_inferred_from: undefined,
+                date_parsed: null,
+                date_year: null,
+                date_month: null,
+                date_precision: "illegible",
+                read_status: "needs_review",
+                needs_review: true,
+                verified_by_pharmacist: false,
+              });
+              return;
+            }
             const parsed = parseRawDate(dateDraft, { birthIso, referenceDate });
             const normalized = formatNormalizedDate(parsed);
             const nextDateRaw = normalized ?? dateDraft;
@@ -365,7 +459,11 @@ function Row({ v, dup }: { v: VaccinationEntry; dup: VaccinationEntry | undefine
               verified_by_pharmacist: false,
             });
           }}
-          className="h-8 bg-card font-mono text-sm"
+          aria-invalid={!draft && invalid && (v.date_precision === "illegible" || !v.date_raw.trim())}
+          className={cn(
+            "h-8 bg-card font-mono text-sm",
+            !draft && invalid && (v.date_precision === "illegible" || !v.date_raw.trim()) && "border-danger/70",
+          )}
           aria-label={t.date}
           disabled={v.ignored}
         />
@@ -389,7 +487,8 @@ function Row({ v, dup }: { v: VaccinationEntry; dup: VaccinationEntry | undefine
                 <span
                   className={cn(
                     "font-sans font-medium",
-                    inferredDate?.inference_basis === "ambiguous" ||
+                    v.date_precision === "illegible" ||
+                      inferredDate?.inference_basis === "ambiguous" ||
                       inferredDate?.inference_basis === "out_of_range"
                       ? "text-danger"
                       : "text-warning",
@@ -415,20 +514,26 @@ function Row({ v, dup }: { v: VaccinationEntry; dup: VaccinationEntry | undefine
       <td className="min-w-[9rem]">
         <Input
           value={v.vaccine_raw}
+          placeholder={v.source === "manual" ? t.vaccineHint : undefined}
           onClick={(e) => e.stopPropagation()}
           onChange={(e) => {
             const nextLabel = e.target.value;
             const inferred = inferAntigensFromLabel(nextLabel);
             if (inferred !== null) setManualAntigens(false);
+            const hasTypedBadDate = Boolean(v.date_raw.trim()) && v.date_precision === "illegible";
             update({
               vaccine_raw: nextLabel,
               verified_by_pharmacist: false,
-              read_status: "needs_review",
+              read_status:
+                hasTypedBadDate || (v.source !== "manual" && !nextLabel.trim())
+                  ? "unverifiable"
+                  : "needs_review",
               needs_review: true,
               mapped_antigens: inferred ?? (manualAntigens && nextLabel.trim() ? v.mapped_antigens : []),
             });
           }}
-          className="h-8 bg-card text-sm"
+          aria-invalid={!draft && invalid && !v.vaccine_raw.trim()}
+          className={cn("h-8 bg-card text-sm", !draft && invalid && !v.vaccine_raw.trim() && "border-danger/70")}
           aria-label={t.vaccine}
           disabled={v.ignored}
         />
@@ -448,7 +553,7 @@ function Row({ v, dup }: { v: VaccinationEntry; dup: VaccinationEntry | undefine
                   title={t.editAntigens}
                   className={cn(
                     "inline-flex items-center gap-0.5 rounded border px-1 py-0.5 text-[10px] transition-colors",
-                    v.mapped_antigens.length === 0
+                    v.mapped_antigens.length === 0 && !(draft && !v.vaccine_raw.trim())
                       ? "border-warning bg-warning-soft font-medium text-foreground"
                       : "border-transparent text-muted-foreground hover:border-border hover:bg-secondary hover:text-foreground",
                   )}
@@ -479,7 +584,11 @@ function Row({ v, dup }: { v: VaccinationEntry; dup: VaccinationEntry | undefine
                           update({
                             mapped_antigens: next,
                             verified_by_pharmacist: false,
-                            read_status: "needs_review",
+                            read_status:
+                              (Boolean(v.date_raw.trim()) && v.date_precision === "illegible") ||
+                              (v.source !== "manual" && (!v.date_raw.trim() || !v.vaccine_raw.trim()))
+                                ? "unverifiable"
+                                : "needs_review",
                             needs_review: true,
                           });
                         }}
@@ -560,42 +669,65 @@ function Row({ v, dup }: { v: VaccinationEntry; dup: VaccinationEntry | undefine
             className={cn(
               "text-[11px] font-medium",
               tone === "ok" && "text-success",
+              tone === "draft" && "text-muted-foreground",
               tone === "review" && "text-warning",
               tone === "bad" && "text-danger",
             )}
           >
-            {v.ignored
-              ? t.ignored
-              : v.verified_by_pharmacist
-                ? `✓ ${t.confirmed}`
-                : READ_LABELS[v.read_status][appLang]}{" "}
-            · <span className="font-mono">{pct(v.confidence)}</span>
+            {v.ignored ? (
+              t.ignored
+            ) : draft ? (
+              v.date_raw.trim() ? (
+                <>
+                  {t.newEntry} · <span className="font-mono">{pct(v.confidence)}</span>
+                </>
+              ) : (
+                t.newEntry
+              )
+            ) : v.verified_by_pharmacist ? (
+              <>
+                ✓ {t.confirmed} · <span className="font-mono">{pct(v.confidence)}</span>
+              </>
+            ) : (
+              <>
+                {READ_LABELS[v.read_status][appLang]} ·{" "}
+                <span className="font-mono">{pct(v.confidence)}</span>
+              </>
+            )}
           </span>
+          {tone === "draft" && (
+            <span className="text-[11px] text-muted-foreground">{t.manualDraftHint}</span>
+          )}
           {tone === "bad" && <span className="text-[11px] text-danger">{t.illegibleHint}</span>}
-          {blocks && v.review_note && (
+          {blocks && !draft && v.review_note && (
             <span className="text-[11px] text-warning">{OCR_COPY[appLang].row}</span>
           )}
-          {!v.ignored && !antigenValid && (
+          {!v.ignored && !antigenValid && !(draft && !v.vaccine_raw.trim()) && (
             <span className="text-[11px] text-danger">{t.antigenMismatch}</span>
           )}
           <div className="flex flex-wrap gap-1" onClick={(e) => e.stopPropagation()}>
             {isRowConfirmable(v) && (
               <Button
                 size="sm"
+                variant={blocks ? "default" : "outline"}
                 className="h-7 px-2 text-xs"
-                onClick={() => update({ verified_by_pharmacist: true })}
+                onClick={() => {
+                  if (selectedId === v.id) select(null);
+                  clearHover(v.id);
+                  update({ verified_by_pharmacist: true });
+                }}
               >
                 <Check /> {t.confirm}
               </Button>
             )}
-            {!v.ignored && (
+            {!v.ignored && !draft && (
               <Button
                 size="sm"
                 variant="outline"
                 className="h-7 px-2 text-xs"
                 onClick={() => {
                   if (selectedId === v.id) select(null);
-                  if (hoveredId === v.id) setHoveredId(null);
+                  clearHover(v.id);
                   update({ ignored: true });
                 }}
               >
@@ -635,9 +767,9 @@ type Col = (typeof COLS)[number];
 const STATUS_RANK = (v: VaccinationEntry) =>
   v.ignored
     ? 4
-    : v.verified_by_pharmacist || !rowBlocks(v)
+    : !rowBlocks(v)
       ? 3
-      : v.read_status === "unverifiable"
+      : isRowInvalid(v)
         ? 0
         : 1;
 
@@ -758,7 +890,8 @@ export function ExtractionTable() {
     clearSelection,
   } = useSession();
   const rows = payload.vaccinations_extracted;
-  const canConfirmAll = canConfirmAllEntries(payload);
+  const canConfirmAll = canConfirmAllEntries(payload, birthInput);
+  const addRowDisabled = hasIncompleteManualRow(rows);
   const warnings = payload.extraction_warning_codes?.map((code) => OCR_COPY[appLang][code])
     ?? payload.extraction_warnings ?? [];
   const b = getBlockers(payload, birthInput);
@@ -766,6 +899,16 @@ export function ExtractionTable() {
   const msgs = [
     b.birthDateInvalid && t.b_birth,
     b.birthDateUnconfirmed && t.b_birthConfirm,
+    b.allergiesMalformed && t.b_allergies,
+    b.remarksMalformed && t.b_remarks,
+    b.incompleteManualRows.length > 0 &&
+      fmt(b.incompleteManualRows.length === 1 ? t.b_manualRows : t.b_manualRows_many, {
+        n: b.incompleteManualRows.length,
+      }),
+    b.invalidRows.length > 0 &&
+      fmt(b.invalidRows.length === 1 ? t.b_invalidRows : t.b_invalidRows_many, {
+        n: b.invalidRows.length,
+      }),
     b.rows.length > 0 && fmt(b.rows.length === 1 ? t.b_rows : t.b_rows_many, { n: b.rows.length }),
   ].filter(Boolean) as string[];
 
@@ -812,7 +955,7 @@ export function ExtractionTable() {
           >
             <CheckCheck /> {t.confirmAll}
           </Button>
-          <Button size="sm" variant="outline" onClick={addRow}>
+          <Button size="sm" variant="outline" disabled={addRowDisabled} onClick={addRow}>
             <Plus /> {t.addRow}
           </Button>
         </div>

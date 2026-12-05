@@ -6,6 +6,7 @@ import type { AnalysisResponse } from "@/types/analysis";
 import { CANTON_ANCHOR_ID, emptySession } from "@/lib/session";
 import { formatSwissDate } from "@/lib/dates";
 import { DICTS, type Dict } from "@/lib/i18n";
+import { isEmptyManualRow } from "@/lib/review";
 import { ApiError, evaluate, extract, errorCode, usingMock, type ApiErrorCode } from "@/lib/api";
 
 export type View = "review" | "triage" | "verdict" | "patient";
@@ -36,6 +37,7 @@ interface Store {
   setActivePage: (n: number) => void;
   hoveredId: string | null;
   setHoveredId: (id: string | null) => void;
+  clearHover: (id?: string) => void;
   selectedId: string | null;
   selectionOrigin: SelectionOrigin;
   selectionSeq: number;
@@ -87,6 +89,9 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     setCurrentView((current) => (current === "triage" ? "triage" : "review"));
     setP(fn);
   }, [cancelEvaluation]);
+  const clearHover = useCallback((id?: string) => {
+    setHoveredId((current) => (!id || current === id ? null : current));
+  }, []);
   const clearSelection = useCallback(() => {
     setSelectedId(null);
     setHoveredId(null);
@@ -197,12 +202,16 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         const mergeField = (key: "birth_date" | "allergies" | "remarks") => {
           const existing = current[key];
           const added = incoming[key];
-          if (!existing.value) return added.value || added.needs_review ? added : existing;
+          if (!existing.value) {
+            return added.value || added.needs_review || (!existing.source_region && added.source_region)
+              ? added
+              : existing;
+          }
           if (added.value && added.value !== existing.value) {
             return {
               ...existing,
               // A new page may add a clinically relevant detail. Keep both readings until reviewed.
-              value: key === "birth_date" ? existing.value : `${existing.value}\n${added.value}`,
+              value: key === "birth_date" ? existing.value : `${existing.value}, ${added.value}`,
               confidence: Math.min(existing.confidence, added.confidence),
               source_region: key === "birth_date" ? existing.source_region : null,
               needs_review: true,
@@ -212,26 +221,34 @@ export function SessionProvider({ children }: { children: ReactNode }) {
           }
           return existing;
         };
+        const mergedCanton = current.inferred_canton_from_zip ?? incoming.inferred_canton_from_zip;
         return {
           ...old,
+          session_context: {
+            ...old.session_context,
+            pharmacy_canton: old.session_context.pharmacy_canton || mergedCanton || "",
+          },
           booklet_pages: [...old.booklet_pages, ...pages],
           patient_extracted: {
             birth_date: mergeField("birth_date"),
             allergies: mergeField("allergies"),
             remarks: mergeField("remarks"),
-            inferred_canton_from_zip: current.inferred_canton_from_zip ?? incoming.inferred_canton_from_zip,
+            inferred_canton_from_zip: mergedCanton,
             inferred_canton_region: current.inferred_canton_from_zip
               ? (current.inferred_canton_region ?? null)
               : shift(incoming.inferred_canton_region ?? null),
           },
-          vaccinations_extracted: [...old.vaccinations_extracted, ...result.vaccinations_extracted.map((row) => ({
-            ...row,
-            id: `${offset}_${row.id}`,
-            source_region: shift(row.source_region),
-            field_regions: row.field_regions && Object.fromEntries(
-              Object.entries(row.field_regions).map(([name, region]) => [name, { ...region, page_index: region.page_index + offset }]),
-            ),
-          }))],
+          vaccinations_extracted: [
+            ...old.vaccinations_extracted.filter((row) => !isEmptyManualRow(row)),
+            ...result.vaccinations_extracted.map((row) => ({
+              ...row,
+              id: `${offset}_${row.id}`,
+              source_region: shift(row.source_region),
+              field_regions: row.field_regions && Object.fromEntries(
+                Object.entries(row.field_regions).map(([name, region]) => [name, { ...region, page_index: region.page_index + offset }]),
+              ),
+            })),
+          ],
           extraction_warnings: [...new Set([...(old.extraction_warnings ?? []), ...(result.extraction_warnings ?? [])])],
           extraction_warning_codes: [...new Set([...(old.extraction_warning_codes ?? []), ...(result.extraction_warning_codes ?? [])])],
         };
@@ -276,6 +293,29 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     evaluationRequest.current?.abort();
     extractionRequest.current?.abort();
   }, []);
+
+  useEffect(() => {
+    if (!hoveredId) return;
+    const onPointerMove = (event: PointerEvent) => {
+      const target = event.target;
+      if (
+        target instanceof Element &&
+        target.closest("[data-selectable-id], [data-hover-id]")
+      ) {
+        return;
+      }
+      setHoveredId(null);
+    };
+    const clear = () => setHoveredId(null);
+    document.addEventListener("pointermove", onPointerMove, { passive: true });
+    document.addEventListener("mouseleave", clear);
+    window.addEventListener("blur", clear);
+    return () => {
+      document.removeEventListener("pointermove", onPointerMove);
+      document.removeEventListener("mouseleave", clear);
+      window.removeEventListener("blur", clear);
+    };
+  }, [hoveredId]);
 
   useEffect(() => {
     if (!selectedId && focusIds.length === 0) return;
@@ -349,6 +389,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       setActivePage,
       hoveredId,
       setHoveredId,
+      clearHover,
       selectedId,
       selectionOrigin,
       selectionSeq,
@@ -380,6 +421,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       setView,
       activePage,
       hoveredId,
+      clearHover,
       selectedId,
       selectionOrigin,
       selectionSeq,

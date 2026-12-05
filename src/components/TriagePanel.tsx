@@ -38,10 +38,7 @@ const TRISTATE_QUESTIONS = [
   "has_confirmed_covid19_infection_last_six_months",
 ] as const satisfies readonly Exclude<TriageBoolField, "has_medical_prescription">[];
 
-const QUESTIONS: TriageBoolField[] = [
-  ...TRISTATE_QUESTIONS,
-  "has_medical_prescription",
-];
+const QUESTIONS: TriageBoolField[] = [...TRISTATE_QUESTIONS, "has_medical_prescription"];
 const ALL_NOT_ASKED_PATCH = Object.fromEntries(
   TRISTATE_QUESTIONS.map((q) => [q, null]),
 ) as Record<(typeof TRISTATE_QUESTIONS)[number], null>;
@@ -115,7 +112,7 @@ function CantonPicker({
   inferred: string | null;
   onChange: (v: string) => void;
 }) {
-  const { t, payload, hoveredId, setHoveredId, selectedId, select } = useSession();
+  const { t, payload, hoveredId, setHoveredId, clearHover, selectedId, select } = useSession();
   const [open, setOpen] = useState(false);
   const hasCantonRegion = Boolean(inferred && payload.patient_extracted.inferred_canton_region);
   const isInferredSelected = Boolean(hasCantonRegion && value === inferred);
@@ -128,7 +125,7 @@ function CantonPicker({
         open={open}
         onOpenChange={(nextOpen) => {
           setOpen(nextOpen);
-          if (!nextOpen && hoveredId === CANTON_ANCHOR_ID) setHoveredId(null);
+          if (!nextOpen) clearHover(CANTON_ANCHOR_ID);
         }}
       >
         <PopoverTrigger asChild>
@@ -138,12 +135,12 @@ function CantonPicker({
             aria-expanded={open}
             aria-label={t.canton}
             data-selectable-id={isInferredSelected ? CANTON_ANCHOR_ID : undefined}
+            data-hover-id={isInferredSelected ? CANTON_ANCHOR_ID : undefined}
             onMouseEnter={() => {
               if (isInferredSelected) setHoveredId(CANTON_ANCHOR_ID);
             }}
-            onMouseLeave={() => {
-              if (hoveredId === CANTON_ANCHOR_ID) setHoveredId(null);
-            }}
+            onMouseLeave={() => clearHover(CANTON_ANCHOR_ID)}
+            onPointerLeave={() => clearHover(CANTON_ANCHOR_ID)}
             onClick={() => {
               if (isInferredSelected) select(CANTON_ANCHOR_ID, "panel");
             }}
@@ -182,15 +179,15 @@ function CantonPicker({
                     <CommandItem
                       key={c}
                       value={`${c} ${CANTONS[c]?.name}`}
+                      data-hover-id={isInferredOption ? CANTON_ANCHOR_ID : undefined}
                       onMouseEnter={
                         isInferredOption ? () => setHoveredId(CANTON_ANCHOR_ID) : undefined
                       }
                       onMouseLeave={
-                        isInferredOption
-                          ? () => {
-                              if (hoveredId === CANTON_ANCHOR_ID) setHoveredId(null);
-                            }
-                          : undefined
+                        isInferredOption ? () => clearHover(CANTON_ANCHOR_ID) : undefined
+                      }
+                      onPointerLeave={
+                        isInferredOption ? () => clearHover(CANTON_ANCHOR_ID) : undefined
                       }
                       onSelect={() => {
                         onChange(c);
@@ -199,7 +196,7 @@ function CantonPicker({
                           select(CANTON_ANCHOR_ID, "panel");
                         } else {
                           if (selectedId === CANTON_ANCHOR_ID) select(null);
-                          if (hoveredId === CANTON_ANCHOR_ID) setHoveredId(null);
+                          clearHover(CANTON_ANCHOR_ID);
                         }
                       }}
                     >
@@ -266,6 +263,16 @@ export function TriagePanel() {
     b.noVaccines && t.b_vaccines,
     b.birthDateInvalid && t.b_birth,
     b.birthDateUnconfirmed && t.b_birthConfirm,
+    b.allergiesMalformed && t.b_allergies,
+    b.remarksMalformed && t.b_remarks,
+    b.incompleteManualRows.length > 0 &&
+      fmt(b.incompleteManualRows.length === 1 ? t.b_manualRows : t.b_manualRows_many, {
+        n: b.incompleteManualRows.length,
+      }),
+    b.invalidRows.length > 0 &&
+      fmt(b.invalidRows.length === 1 ? t.b_invalidRows : t.b_invalidRows_many, {
+        n: b.invalidRows.length,
+      }),
     b.rows.length > 0 && fmt(b.rows.length === 1 ? t.b_rows : t.b_rows_many, { n: b.rows.length }),
   ].filter(Boolean) as string[];
 
@@ -341,7 +348,11 @@ export function TriagePanel() {
                   onChange={(v) => setTri({ has_medical_prescription: v === true })}
                 />
               ) : (
-                <TriState label={t[`q_${q}`]} value={tri[q] ?? null} onChange={(v) => setTri({ [q]: v })} />
+                <TriState
+                  label={t[`q_${q}`]}
+                  value={tri[q] ?? null}
+                  onChange={(v) => setTri({ [q]: v })}
+                />
               )}
             </div>
           ))}

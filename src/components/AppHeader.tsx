@@ -68,7 +68,7 @@ export function AppHeader() {
                 <AlertDialogTitle>{t.newSessionConfirm}</AlertDialogTitle>
               </AlertDialogHeader>
               <AlertDialogFooter>
-                <AlertDialogCancel>✕</AlertDialogCancel>
+                <AlertDialogCancel>{t.cancel}</AlertDialogCancel>
                 <AlertDialogAction onClick={reset}>{t.newSession}</AlertDialogAction>
               </AlertDialogFooter>
             </AlertDialogContent>

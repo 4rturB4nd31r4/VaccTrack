@@ -1,16 +1,11 @@
 // Stand-in for POST /api/v1/evaluate aligned with the frozen 02.12.2026 GSK data pack.
 // Replaced automatically once NEXT_PUBLIC_API_URL points to the production rules engine.
 import { CANTONS } from "@/lib/cantons";
+import { buildAnalysisResponse, type AnalysisCantonMeta } from "@/lib/analysis-core";
 import { addYears, ageOn, formatSwissDate } from "@/lib/dates";
-import { analysisPermissionLabel, analysisText } from "@/lib/analysis-copy";
 import { VACCINE_NAMES } from "@/lib/i18n";
-import { inferHistoryStatus, isHistoryIncomplete } from "@/lib/review";
-import {
-  analysisId,
-  type AnalysisPermission,
-  type AnalysisResponse,
-  type AnalysisStatus,
-} from "@/types/analysis";
+import { inferHistoryStatus } from "@/lib/review";
+import type { AnalysisResponse } from "@/types/analysis";
 import {
   CORE_VACCINES,
   type AssessmentStatus,
@@ -594,94 +589,38 @@ export function explain(a: VaccineAssessment[], lang: Lang) {
   };
 }
 
-/** Local UI/UX mock adapter producing the public AnalysisResponse without calling the backend API. */
+/**
+ * Local UI/UX mock adapter producing the public AnalysisResponse without calling the backend API.
+ * Uses the exact same deterministic clinical, cantonal, and OKP rules engine as POST /api/v1/evaluate
+ * so local mock sample runs match real backend evaluation verdicts across all 4 languages.
+ */
 export function mockAnalysis(p: VaccineSessionPayload): AnalysisResponse {
-  const selected = CORE_VACCINES.filter((key) =>
-    p.session_context.requested_vaccines.includes(key),
-  );
-  const requested = selected.length > 0 ? selected : [...CORE_VACCINES];
-  const res = mockEvaluate({
-    ...p,
-    session_context: { ...p.session_context, requested_vaccines: requested },
-  });
-  const lang = p.session_context.app_language;
-  const triage = p.pharmacist_triage;
-  const flags: string[] = [];
-  if (triage.is_pregnant === true) flags.push(analysisText(lang, "pregnancy"));
-  if (triage.is_immunocompromised === true) flags.push(analysisText(lang, "immune"));
-  if (triage.has_severe_vaccine_allergy === true) flags.push(analysisText(lang, "allergy"));
-  if (triage.has_acute_severe_illness === true) flags.push(analysisText(lang, "illness"));
-  if (triage.is_post_exposure === true) flags.push(analysisText(lang, "exposure"));
-  if (res.computed_age_years !== null && res.computed_age_years < 16) flags.push(analysisText(lang, "age"));
-  if (isHistoryIncomplete(p)) flags.push(analysisText(lang, "history"));
-
-  return {
-    language: lang,
-    patient_summary: {
-      age: res.computed_age_years,
-      canton: res.pharmacy_canton,
-      has_red_flags: flags.length > 0,
-      red_flag_reasons: flags,
-    },
-    vaccines: res.vaccine_assessments.map((a) => {
-      const status: AnalysisStatus =
-        a.abstained || a.status === "information_missing" || a.status === "unverifiable"
-          ? "unknown"
-          : a.status === "not_recommended"
-            ? "ok"
-            : a.status === "up_to_date" ? "ok" : "action_needed";
-      const perm: AnalysisPermission =
-        a.pharmacy_permission === "allowed_no_prescription"
-          ? "allowed"
-          : a.pharmacy_permission === "allowed_follow_up_only"
-            ? "follow_up_only"
-            : a.pharmacy_permission === "doctor_only" && a.doctor_reason === "Not in the cantonal list for pharmacies."
-              ? "not_allowed"
-              : "doctor_needed";
-      const nextDate =
-        status === "unknown"
-          ? null
-          : a.next_due_date && a.next_due_date <= res.reference_date
-            ? "Immediate"
-            : a.next_due_date;
-      const steps =
-        status === "unknown"
-          ? []
-          : a.calculation_trace.map((step) => `${step.label}: ${step.detail}`);
-      const coveredWithoutRx =
-        status !== "unknown" && perm === "allowed" && a.okp_reimbursed === true;
-      const reason =
-        [a.doctor_reason, a.combo_restriction, a.cantonal_conflict_note].filter(Boolean).join(" ") ||
-        analysisPermissionLabel(lang, perm);
-      return {
-        id: analysisId(a.vaccine_key),
-        name: VACCINE_NAMES[a.vaccine_key][lang],
-        status,
-        decision: {
-          code: status === "unknown" ? "unknown_missing_data" : nextDate === "Immediate" ? "due_now" :
-            nextDate ? "scheduled_future" : a.status === "not_recommended" ? "not_indicated" : "completed_no_booster",
-          headline: a.summary_reason,
-          next_due_date: nextDate === "Immediate" ? null : nextDate,
-          next_due_label: status === "unknown" ? "To be confirmed" : nextDate === "Immediate" ? "Immediate" : nextDate ?? "None",
-          booklet_check_hint: status === "unknown" ? a.where_to_check : null,
-        },
-        pharmacy_permission: {
-          status: perm,
-          label: analysisPermissionLabel(lang, perm),
-          reason,
-        },
-        insurance_okp_2027: {
-          covered_without_rx: coveredWithoutRx,
-          text: `${analysisText(lang, coveredWithoutRx ? "noRx" : "noRxUnknown")} ${a.okp_note ?? ""}`.trim(),
-        },
-        calculation: { available: steps.length > 0, steps },
-        sources: a.citations.map((c) => ({
-          document: c.document,
-          version_date: c.version || c.date,
-          passage: c.passage || c.document,
-        })),
-        patient_explainer: `${a.summary_reason} ${analysisPermissionLabel(lang, perm)}.`,
+  const canton = CANTONS[p.session_context.pharmacy_canton];
+  const cantonalRules: Partial<Record<VaccineKey, AnalysisCantonMeta>> = {};
+  if (canton) {
+    for (const key of CORE_VACCINES) {
+      const rule = canton.rules[key];
+      if (!rule) continue;
+      cantonalRules[key] = {
+        permission:
+          rule.p === "Y"
+            ? "Allowed"
+            : rule.p === "F"
+              ? "Follow-up doses only"
+              : "Not in cantonal list",
+        min_age: rule.minAge,
+        source: rule.source ?? "02_Cantonal_table.xlsx",
+        source_url: rule.url ?? "02_Cantonal_table.xlsx",
       };
-    }),
-  };
+    }
+  }
+  return buildAnalysisResponse(p, {
+    cantonalRules,
+    resolveSources: (citations) =>
+      citations.map((c) => ({
+        document: c.document,
+        version_date: c.version || c.date,
+        passage: c.passage || c.document,
+      })),
+  });
 }

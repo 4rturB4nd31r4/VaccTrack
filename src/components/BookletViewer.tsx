@@ -17,6 +17,7 @@ import {
 import { useSession } from "@/state/useSessionStore";
 import { CANTON_ANCHOR_ID, emptySession } from "@/lib/session";
 import { BOOKLET_SAMPLES } from "@/lib/bookletSamples";
+import { isRowInvalid, isValidCommaList } from "@/lib/review";
 import { matchesVaccineEntry } from "@/lib/vaccineMap";
 import { vaccineKey } from "@/types/analysis";
 import type { Region } from "@/types/contract";
@@ -218,6 +219,7 @@ export function BookletViewer() {
     setActivePage,
     hoveredId,
     setHoveredId,
+    clearHover,
     selectedId,
     selectionSeq,
     select,
@@ -226,6 +228,7 @@ export function BookletViewer() {
     importBooklet,
     fictionalDataConfirmed,
     extractionPending,
+    extractionError,
     evaluationPending,
     isMockSession,
   } = useSession();
@@ -239,17 +242,22 @@ export function BookletViewer() {
     const out: Box[] = [];
     const pe = payload.patient_extracted;
     const patientFields = [
-      { field: pe.birth_date, label: t.birthDate },
-      { field: pe.allergies, label: t.allergies },
-      { field: pe.remarks, label: t.remarks },
+      { field: pe.birth_date, label: t.birthDate, checkList: false },
+      { field: pe.allergies, label: t.allergies, checkList: true },
+      { field: pe.remarks, label: t.remarks, checkList: true },
     ];
-    for (const { field: f, label } of patientFields) {
+    for (const { field: f, label, checkList } of patientFields) {
       if (f.source_region) {
+        const malformed = checkList && !isValidCommaList(f.value);
         out.push({
           id: f.anchor_id,
           label,
           region: f.source_region,
-          tone: f.needs_review && !f.verified_by_pharmacist ? "review" : "neutral",
+          tone: malformed
+            ? "unverifiable"
+            : f.needs_review && !f.verified_by_pharmacist
+              ? "review"
+              : "neutral",
         });
       }
     }
@@ -268,10 +276,10 @@ export function BookletViewer() {
         id: v.id,
         label: [v.date_raw, v.vaccine_raw].filter(Boolean).join(" · ") || v.page_section,
         region: v.source_region,
-        tone: v.verified_by_pharmacist
-          ? "verified"
-          : v.read_status === "unverifiable"
-            ? "unverifiable"
+        tone: isRowInvalid(v)
+          ? "unverifiable"
+          : v.verified_by_pharmacist
+            ? "verified"
             : v.needs_review
               ? "review"
               : "neutral",
@@ -365,10 +373,10 @@ export function BookletViewer() {
         <Keyboard className="size-6" />
         <p>{t.sidebar_no_booklet}</p>
         {!usingMock && !isMockSession && (
-        <div className="shrink-0">
-          <UploadNotice />
-        </div>
-      )}
+          <div className="shrink-0">
+            <UploadNotice />
+          </div>
+        )}
         <Button variant="outline" size="sm" disabled={uploadDisabled} onClick={() => addRef.current?.click()}>
           <Plus /> {t.addPage}
         </Button>
@@ -391,7 +399,8 @@ export function BookletViewer() {
     <div className="flex h-full min-h-0 flex-col gap-2">
       <div
         className="relative min-h-[280px] flex-1 overflow-hidden rounded-lg border bg-ink lg:min-h-0"
-        onMouseLeave={() => setHoveredId(null)}
+        onMouseLeave={() => clearHover()}
+        onPointerLeave={() => clearHover()}
       >
         <TransformWrapper
           ref={ref}
@@ -430,13 +439,8 @@ export function BookletViewer() {
                     tabIndex={canInteract ? 0 : undefined}
                     aria-label={canInteract ? b.label : undefined}
                     onMouseEnter={canInteract ? () => setHoveredId(b.id) : undefined}
-                    onMouseLeave={
-                      canInteract
-                        ? () => {
-                            if (hoveredId === b.id) setHoveredId(null);
-                          }
-                        : undefined
-                    }
+                    onMouseLeave={canInteract ? () => clearHover(b.id) : undefined}
+                    onPointerLeave={canInteract ? () => clearHover(b.id) : undefined}
                     onMouseDown={
                       canInteract
                         ? (e) => {
@@ -477,13 +481,13 @@ export function BookletViewer() {
                         : undefined
                     }
                     className={cn(
-                      "absolute rounded-sm border-2 transition-all active:!transform-none",
+                      "absolute rounded-sm border-[1.5px] transition-all active:!transform-none",
                       canInteract ? "pointer-events-auto cursor-pointer" : "pointer-events-none",
                       b.tone === "verified" && "border-success/70 bg-success/5",
                       b.tone === "review" && "border-warning bg-warning/10",
                       b.tone === "unverifiable" && "border-danger bg-danger/10",
                       b.tone === "neutral" && "border-transparent",
-                      active && "z-10 border-info bg-info/15 ring-4 ring-info/30",
+                      active && "z-10 border-info bg-info/12 ring-2 ring-info/35",
                     )}
                     style={{
                       left: `${b.region.x * 100}%`,
@@ -572,9 +576,18 @@ export function BookletViewer() {
           }}
         />
       </div>
-      {!usingMock && !isMockSession && (
-        <div className="shrink-0">
-          <UploadNotice />
+      {!usingMock && !isMockSession && (extractionPending || extractionError) && (
+        <div className="shrink-0 space-y-1 text-xs">
+          {extractionPending && (
+            <p role="status" className="flex items-center gap-1.5 text-muted-foreground">
+              <Loader2 className="size-3.5 animate-spin" /> {t.readingBooklet}
+            </p>
+          )}
+          {extractionError && (
+            <p role="alert" className="text-danger">
+              {t[`api_${extractionError}`]}
+            </p>
+          )}
         </div>
       )}
     </div>

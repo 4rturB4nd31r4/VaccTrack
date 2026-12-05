@@ -178,7 +178,10 @@ export const SELECTABLE_ANTIGENS = [
   "HPV",
 ] as const;
 
+const UNCERTAIN_LABEL = /[?…]|\.\.\.|\[(?:illegible|unclear|illisible|unleserlich)\]/i;
+
 export function inferAntigensFromLabel(raw: string): string[] | null {
+  if (UNCERTAIN_LABEL.test(raw)) return null;
   const key = normalizeKey(raw);
   if (!key) return null;
   const hit = ALIAS_MAP.get(key);

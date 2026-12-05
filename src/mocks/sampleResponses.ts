@@ -13,6 +13,7 @@ import {
   parseRawDate,
 } from "@/lib/dates";
 import { emptySession } from "@/lib/session";
+import { isValidCommaList } from "@/lib/review";
 export { emptySession } from "@/lib/session";
 
 export type DemoId = "B1" | "B2" | "B3" | "B4" | "B5";
@@ -49,12 +50,15 @@ const field = (
   region: Region | null,
   forceReview = false,
 ): ExtractedField => {
-  const needs = forceReview || confidence < 0.85;
+  const invalidList =
+    (anchor_id === "patient_allergies" || anchor_id === "patient_remarks") &&
+    !isValidCommaList(value);
+  const needs = invalidList || forceReview || confidence < 0.85;
   return {
     anchor_id,
     value,
     confidence,
-    read_status: needs ? "needs_review" : "verified",
+    read_status: invalidList ? "unverifiable" : needs ? "needs_review" : "verified",
     needs_review: needs,
     verified_by_pharmacist: false,
     source_region: region,

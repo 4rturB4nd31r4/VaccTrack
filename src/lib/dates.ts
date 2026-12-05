@@ -21,7 +21,7 @@ const DEFAULT_REFERENCE_DATE = "2026-12-05";
 
 /** Parses Swiss dd.mm.yyyy into ISO yyyy-mm-dd, or null when invalid. */
 export function parseSwissDate(input: string): string | null {
-  const m = /^(\d{1,2})\.(\d{1,2})\.(\d{4})$/.exec(input.trim());
+  const m = /^(\d{1,2})\s*\.\s*(\d{1,2})\s*\.\s*(\d{4})$/.exec(input.trim());
   if (!m) return null;
   const d = Number(m[1]);
   const mo = Number(m[2]);
@@ -61,7 +61,7 @@ export interface ParsedRawDate {
 /** True when a raw Swiss date uses a two-digit year (dd.mm.yy or mm.yy). */
 export function isTwoDigitYearRaw(raw: string): boolean {
   const s = raw.trim();
-  return /^(\d{1,2})\.(\d{1,2})\.(\d{2})$/.test(s) || /^(\d{1,2})\.(\d{2})$/.test(s);
+  return /^(\d{1,2})\s*\.\s*(\d{1,2})\s*\.\s*(\d{2})$/.test(s) || /^(\d{1,2})\s*\.\s*(\d{2})$/.test(s);
 }
 
 interface YearResolution {
@@ -193,7 +193,7 @@ export function parseRawDate(raw: string, options?: DateInferenceOptions): Parse
     const [y, m] = full.split("-");
     return { date_parsed: full, date_year: Number(y), date_month: Number(m), date_precision: "full" };
   }
-  const fullShort = /^(\d{1,2})\.(\d{1,2})\.(\d{2})$/.exec(s);
+  const fullShort = /^(\d{1,2})\s*\.\s*(\d{1,2})\s*\.\s*(\d{2})$/.exec(s);
   if (fullShort) {
     const d = Number(fullShort[1]);
     const mo = Number(fullShort[2]);
@@ -220,11 +220,11 @@ export function parseRawDate(raw: string, options?: DateInferenceOptions): Parse
         : {}),
     };
   }
-  const my = /^(\d{1,2})\.(\d{4})$/.exec(s);
+  const my = /^(\d{1,2})\s*\.\s*(\d{4})$/.exec(s);
   if (my && Number(my[1]) >= 1 && Number(my[1]) <= 12) {
     return { date_parsed: null, date_year: Number(my[2]), date_month: Number(my[1]), date_precision: "month_year" };
   }
-  const myShort = /^(\d{1,2})\.(\d{2})$/.exec(s);
+  const myShort = /^(\d{1,2})\s*\.\s*(\d{2})$/.exec(s);
   if (myShort && Number(myShort[1]) >= 1 && Number(myShort[1]) <= 12) {
     const mo = Number(myShort[1]);
     const yy = Number(myShort[2]);

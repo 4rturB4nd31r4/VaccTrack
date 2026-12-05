@@ -15,7 +15,9 @@ from a nearby row, the section heading, an expected schedule, a sticker expiry d
 - date_raw: copy exactly what is on that row. Keep printed two-digit years, year-only dates and
   month-and-year dates as written. Never supply missing date parts or infer a century.
 - vaccine_raw: copy the visible product name or abbreviation in the row without correcting spelling,
-  completing it, expanding abbreviations or substituting a vaccine or antigen.
+  completing it, expanding abbreviations or substituting a vaccine or antigen. For printed vaccine
+  stickers, transcribe the brand name line (including variant such as 'Polio', 'hexa', 'N', '23',
+  'Tetra', 'LP.8.1', '9', '20') without duplicating unrelated lot/expiry lines.
 - For an unreadable date or vaccine name, preserve only its legible fragment with '?' for unknown
   characters. Use null if nothing is legible. Use null for any uncertain lot or absent value. Copy
   a lot only if clearly identified as a lot or batch code and every character is legible.
@@ -24,17 +26,30 @@ from a nearby row, the section heading, an expected schedule, a sticker expiry d
   self-reports such as 'lt. Pat' or 'selon le patient'. A self-report does not verify a vaccination.
 - Set needs_review to true for any uncertainty, incomplete/illegible date, low or unavailable
   confidence, or patient report such as 'lt. Pat'. Do so even if other fields look clear or the
-  row has a stamp. List every uncertain field in uncertain_fields, using 'other' for uncertainty
-  outside the named fields. Report transcription confidence from 0 to 1, or null if unavailable.
+  row has a stamp. Set needs_review to false when a row has a complete 4-digit year date, legible
+  vaccine name, clear stamp status, no uncertain notes, and high confidence. List a field in
+  uncertain_fields ONLY when characters in that field are unreadable, blurry, or ambiguous — do NOT
+  add 'date' to uncertain_fields solely because a clearly legible date is year-only (e.g. '1968')
+  or month-and-year (e.g. '06.2004'). Report transcription confidence from 0 to 1, or null if unavailable.
 - For each row, provide a tight rectangle covering its visible cells in region when you
   can locate it. Use x and y for the top-left corner, plus width and height, normalized
-  from 0 to 1 relative to the entire image, including both pages if present. Otherwise use null.
+  from 0 to 1 relative to the entire image canvas (including any outer desk or white margins
+  around the booklet, and both pages when a double-page spread is shown). Otherwise use null.
 
 Return the header only when visible. Capture the raw birth date, its confidence, the four-digit
 residential postal code only when legible, and the written allergies and remarks. Set the header's
 needs_review to true if its date is incomplete or any header reading is uncertain. Set
 image_needs_review to true if cropping, image quality or layout may have hidden entries.
-Use the same rectangle format for birth_date_region, postal_code_region, allergies_region and remarks_region.
+Use the same full-image normalized rectangle format for birth_date_region, postal_code_region,
+allergies_region and remarks_region:
+- birth_date_region: enclose the full handwritten birth date with full vertical text height.
+- postal_code_region: enclose the entire handwritten postal code and city/locality line (e.g.
+  '3014 Bern' or '8003 Zürich') with full vertical text height, not only a narrow slice of digits.
+- allergies_region: ALWAYS enclose the entire printed rectangular Allergies box
+  ('Allergien / Allergies / Allergie') whenever visible on the cover, even if the box is empty;
+  do not shrink the rectangle to only the handwritten word inside it.
+- remarks_region: ALWAYS enclose the entire printed rectangular Remarks box
+  ('Bemerkungen / Remarques / Osservazioni') whenever visible on the cover, even if the box is empty.
 Never copy names, street addresses, signatures or provider identifiers into any field.
 Return only the structured transcription. Do not give medical advice.`;
 

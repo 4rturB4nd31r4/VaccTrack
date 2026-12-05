@@ -8,23 +8,39 @@ import {
   parseRawDate,
   parseSwissDate,
 } from "@/lib/dates";
+import { hasUnresolvedRowNote } from "@/lib/analysis-core";
+import { compactSourceText, formatSourceReference } from "@/lib/sourceLinks";
 import {
+  canConfirmAllEntries,
   canEvaluate,
   canProceedToTriage,
+  confirmAllEntries,
   emptyTriage,
   getBlockers,
+  getHistoryStatusDetails,
+  hasBlockingValidationError,
+  hasIncompleteManualRow,
   inferHistoryStatus,
   isAntigenSelectionValid,
+  isEmptyManualRow,
+  isManualDraft,
+  isRowInvalid,
+  isValidCommaList,
   toWirePayload,
 } from "@/lib/review";
-import { emptySession } from "@/lib/session";
+import { computeAnalysis } from "@/server/analysis";
+import { createManualRow, emptySession } from "@/lib/session";
 import { inferAntigensFromLabel, matchesVaccineEntry } from "@/lib/vaccineMap";
 import { mockAnalysis, mockEvaluate } from "@/mocks/mockEngine";
 import { DEMOS, demoSession } from "@/mocks/sampleResponses";
 
 describe("Swiss date entry", () => {
-  it("accepts dd.mm.yyyy and sends ISO", () => {
+  it("accepts dd.mm.yyyy with optional OCR spacing around dots and sends ISO", () => {
     expect(parseSwissDate("14.03.1992")).toBe("1992-03-14");
+    expect(parseSwissDate("14. 03. 1992")).toBe("1992-03-14");
+    expect(
+      parseRawDate("16. 6. 92", { birthIso: "1992-03-14", referenceDate: "2026-12-05" }).date_parsed,
+    ).toBe("1992-06-16");
   });
   it("rejects impossible dates and other formats", () => {
     expect(parseSwissDate("31.02.2020")).toBeNull();
@@ -87,6 +103,32 @@ describe("Vaccine antigen validation", () => {
       vaccine_raw: "dTpa-IPV",
       mapped_antigens: ["d", "T", "pa"],
     })).toBe(false);
+    // Uncertainty markers must never match aliases via token inclusion
+    expect(inferAntigensFromLabel("Boostrix® dTpa?")).toBeNull();
+    expect(inferAntigensFromLabel("FSME...")).toBeNull();
+    expect(isAntigenSelectionValid({
+      vaccine_raw: "Boostrix® dTpa?",
+      mapped_antigens: ["d", "T", "pa"],
+    })).toBe(false);
+    expect(isAntigenSelectionValid({
+      vaccine_raw: "Custom Tick Shot",
+      mapped_antigens: ["FSME"],
+    })).toBe(false);
+  });
+
+  it("blocks canConfirmAllEntries when any active row has an antigen mismatch and unblocks once fixed or ignored", () => {
+    const s = demoSession("B5");
+    s.vaccinations_extracted[0] = {
+      ...s.vaccinations_extracted[0]!,
+      vaccine_raw: "Boostrix® dTpa",
+      mapped_antigens: ["d", "T", "pa", "IPV"],
+    };
+    expect(canConfirmAllEntries(s, "30.09.2007")).toBe(false);
+    expect(canProceedToTriage(getBlockers(confirmAllEntries(s), "30.09.2007"))).toBe(false);
+
+    s.vaccinations_extracted[0]!.mapped_antigens = ["d", "T", "pa"];
+    expect(canConfirmAllEntries(s, "30.09.2007")).toBe(true);
+    expect(canProceedToTriage(getBlockers(confirmAllEntries(s), "30.09.2007"))).toBe(true);
   });
 });
 
@@ -294,12 +336,95 @@ describe("Evaluate is blocked until review", () => {
     const p = demoSession("B1");
     expect(canEvaluate(getBlockers(p, "14.03.1992"))).toBe(false);
   });
-  it("allows once every review row is confirmed or ignored", () => {
+  it("blocks illegible rows even if confirmed, and allows once every review row is fixed/confirmed or ignored", () => {
     const p = demoSession("B1");
-    p.vaccinations_extracted = p.vaccinations_extracted.map((v, i) =>
-      i % 2 ? { ...v, verified_by_pharmacist: true } : { ...v, ignored: v.needs_review },
-    );
-    expect(canEvaluate(getBlockers(p, "14.03.1992"))).toBe(true);
+    // B1 vac_12 ("19/1.16") is illegible and must remain blocked even if confirmAllEntries is invoked
+    const afterConfirmAll = confirmAllEntries(p);
+    const vac12 = afterConfirmAll.vaccinations_extracted.find((v) => v.id === "vac_12")!;
+    expect(isRowInvalid(vac12)).toBe(true);
+    expect(vac12.verified_by_pharmacist).toBe(false);
+    expect(hasBlockingValidationError(afterConfirmAll, "14.03.1992")).toBe(true);
+    expect(canProceedToTriage(getBlockers(afterConfirmAll, "14.03.1992"))).toBe(false);
+    expect(canEvaluate(getBlockers(afterConfirmAll, "14.03.1992"))).toBe(false);
+
+    // Ignoring the illegible row unblocks triage and evaluation
+    vac12.ignored = true;
+    expect(hasBlockingValidationError(afterConfirmAll, "14.03.1992")).toBe(false);
+    expect(canProceedToTriage(getBlockers(afterConfirmAll, "14.03.1992"))).toBe(true);
+    expect(canEvaluate(getBlockers(afterConfirmAll, "14.03.1992"))).toBe(true);
+  });
+  it("treats newly added empty manual rows as neutral drafts, gates adding another row, and distinguishes typed illegible dates", () => {
+    const manual = createManualRow();
+    expect(isEmptyManualRow(manual)).toBe(true);
+    expect(isManualDraft(manual)).toBe(true);
+    expect(hasIncompleteManualRow([manual])).toBe(true);
+
+    const session = emptySession("ZH");
+    session.vaccinations_extracted = [manual];
+    const blockers = getBlockers(session, "14.03.1992");
+    expect(blockers.incompleteManualRows).toEqual([manual.id]);
+    expect(blockers.invalidRows).toEqual([]);
+    expect(canProceedToTriage(blockers)).toBe(false);
+
+    // Filling date + vaccine completes the manual row and re-enables adding another dose
+    const filled = {
+      ...manual,
+      date_raw: "12.03.2022",
+      date_parsed: "2022-03-12",
+      date_year: 2022,
+      date_month: 3,
+      date_precision: "full" as const,
+      vaccine_raw: "Boostrix",
+      mapped_antigens: ["d", "T", "pa"],
+    };
+    expect(isEmptyManualRow(filled)).toBe(false);
+    expect(isManualDraft(filled)).toBe(false);
+    expect(hasIncompleteManualRow([filled])).toBe(false);
+
+    // Typing a smudged date into a manual row transitions it from draft to invalid (red error)
+    const badManual = { ...manual, date_raw: "19/1.16", date_precision: "illegible" as const };
+    expect(isEmptyManualRow(badManual)).toBe(false);
+    expect(isManualDraft(badManual)).toBe(false);
+    expect(hasIncompleteManualRow([badManual])).toBe(true);
+  });
+  it("validates Allergies and Remarks as comma-separated lists and blocks malformed values like Penicillin?", () => {
+    expect(isValidCommaList(null)).toBe(true);
+    expect(isValidCommaList("")).toBe(true);
+    expect(isValidCommaList("Penicillin")).toBe(true);
+    expect(isValidCommaList("Penicillin, Latex, Hühnereiweiss")).toBe(true);
+    expect(isValidCommaList("Diabetes Typ 2, Blutverdünner")).toBe(true);
+    expect(isValidCommaList("Penicillin?")).toBe(false);
+    expect(isValidCommaList("Penicillin; Latex")).toBe(false);
+    expect(isValidCommaList("Penicillin,")).toBe(false);
+    expect(isValidCommaList("Penicillin, , Latex")).toBe(false);
+    expect(isValidCommaList("Penicillin\nLatex")).toBe(false);
+    expect(isValidCommaList("[illegible]")).toBe(false);
+
+    const b3 = demoSession("B3");
+    expect(hasBlockingValidationError(b3, "11.06.1948")).toBe(true);
+    expect(getBlockers(b3, "11.06.1948").allergiesMalformed).toBe(true);
+    expect(canProceedToTriage(getBlockers(b3, "11.06.1948"))).toBe(false);
+    // confirmAllEntries must not verify a malformed Allergies field
+    expect(confirmAllEntries(b3).patient_extracted.allergies.verified_by_pharmacist).toBe(false);
+
+    // Fixing "Penicillin?" to "Penicillin" clears the malformation
+    b3.patient_extracted.allergies.value = "Penicillin";
+    const confirmed = confirmAllEntries(b3);
+    expect(confirmed.patient_extracted.allergies.verified_by_pharmacist).toBe(true);
+    expect(canProceedToTriage(getBlockers(confirmed, "11.06.1948"))).toBe(true);
+  });
+  it("formats verbose BAG/pharmaSuisse URLs into compact localized references without raw URLs in prose", () => {
+    const url =
+      "https://www.bag.admin.ch/dam/de/sd-web/Oj0BSN-w-Ggs/Schweizerischer%20Impfplan_2026_DE_Web_final%20(3).pdf#page=22";
+    expect(formatSourceReference(url, "en")).toEqual({
+      label: "BAG Vaccination Plan 2026 · p. 22",
+      url,
+    });
+    expect(formatSourceReference(url, "de")).toEqual({
+      label: "BAG Impfplan 2026 · S. 22",
+      url,
+    });
+    expect(compactSourceText(`Check ${url}.`, "en")).toBe("Check BAG Vaccination Plan 2026 · p. 22.");
   });
   it("blocks on an invalid birth date", () => {
     const p = demoSession("B1");
@@ -367,6 +492,27 @@ describe("Automatic booklet status inference", () => {
 
     // No booklet (no photos, no doses)
     expect(inferHistoryStatus(emptySession("ZH"))).toBe("unknown_no_booklet");
+    expect(getHistoryStatusDetails(b5)).toEqual([]);
+
+    // Specific booklet gaps report exact incomplete rows, self-reported notes, ignored rows, and patient notes
+    const b3 = demoSession("B3");
+    b3.patient_extracted.allergies.value = "Penicillin";
+    const b3Gaps = getHistoryStatusDetails(b3);
+    expect(b3Gaps.find((g) => g.code === "partial_dates")?.items).toContain("1968 · Tetanus");
+    expect(b3Gaps.find((g) => g.code === "unverified_notes")?.items).toContain("1968 · Tetanus (lt. Pat.)");
+    expect(b3Gaps.find((g) => g.code === "patient_notes")?.items).toEqual(["Penicillin"]);
+
+    const b1 = demoSession("B1");
+    b1.vaccinations_extracted.find((r) => r.id === "vac_12")!.ignored = true;
+    expect(getHistoryStatusDetails(b1).find((g) => g.code === "ignored_rows")?.items).toEqual([
+      "19/1.16 · FSME Immun",
+    ]);
+
+    // Negative patient notes ("Keine bekannt", "Aucune", "RAS") should not be surfaced as clinical notes to clarify
+    const negNote = demoSession("B5");
+    negNote.patient_extracted.allergies.value = "Keine bekannt";
+    negNote.patient_extracted.remarks.value = "RAS";
+    expect(getHistoryStatusDetails(negNote).find((g) => g.code === "patient_notes")).toBeUndefined();
   });
 });
 
@@ -382,7 +528,65 @@ describe("Tri-state triage", () => {
     expect(t.is_post_exposure).toBeNull();
     expect(t.lives_or_visits_fsme_risk_area).toBeNull();
     expect(t.close_contact_infant_under_6m).toBeNull();
+    expect(t.has_confirmed_covid19_infection_last_six_months).toBeNull();
     expect(t.has_medical_prescription).toBe(false);
+  });
+});
+
+describe("Mock vs real analysis parity and row-note filtering", () => {
+  it("allows benign administrative dose-sequence notes while failing closed on clinical or copied notes", () => {
+    expect(hasUnresolvedRowNote("1re dose")).toBe(false);
+    expect(hasUnresolvedRowNote("1/2")).toBe(false);
+    expect(hasUnresolvedRowNote("Auffrischung")).toBe(false);
+    expect(hasUnresolvedRowNote("1.")).toBe(false);
+    expect(hasUnresolvedRowNote("Pneumokokken PPV23")).toBe(false);
+    expect(hasUnresolvedRowNote("lt. Pat.")).toBe(true);
+    expect(hasUnresolvedRowNote("(recopié)")).toBe(true);
+    expect(hasUnresolvedRowNote("Swelling after dose")).toBe(true);
+  });
+
+  it("matches mockAnalysis and computeAnalysis verdicts identically across all five fictional booklets (B1–B5)", () => {
+    for (const { id } of DEMOS) {
+      const s = confirmAllEntries(demoSession(id));
+      s.session_context.app_language = "de";
+      s.pharmacist_triage = {
+        is_pregnant: false,
+        is_immunocompromised: false,
+        has_autoimmune_disease: false,
+        has_chronic_condition: false,
+        risk_conditions: [],
+        has_severe_vaccine_allergy: false,
+        has_acute_severe_illness: false,
+        is_post_exposure: false,
+        has_medical_prescription: false,
+        lives_or_visits_fsme_risk_area: true,
+        close_contact_infant_under_6m: false,
+        has_confirmed_covid19_infection_last_six_months: false,
+      };
+      const mock = mockAnalysis(s);
+      const real = computeAnalysis(s);
+      const project = (r: typeof real) =>
+        r.vaccines.map((v) => ({
+          id: v.id,
+          status: v.status,
+          code: v.decision.code,
+          next: v.decision.next_due_date,
+          label: v.decision.next_due_label,
+          perm: v.pharmacy_permission.status,
+          okp: v.insurance_okp_2027.covered_without_rx,
+        }));
+      expect(mock.patient_summary).toEqual(real.patient_summary);
+      expect(project(mock)).toEqual(project(real));
+      // No raw URLs should leak into headline or patient_explainer prose, and every decided card must include calculation steps
+      for (const vaccine of real.vaccines) {
+        expect(vaccine.decision.headline).not.toMatch(/https?:\/\//);
+        expect(vaccine.patient_explainer).not.toMatch(/https?:\/\//);
+        if (vaccine.status !== "unknown") {
+          expect(vaccine.calculation.available).toBe(true);
+          expect(vaccine.calculation.steps.length).toBeGreaterThan(0);
+        }
+      }
+    }
   });
 });
 
@@ -408,10 +612,15 @@ describe("GSK fictional booklets (B1–B5) consistency", () => {
     expect(demoSession("B3").patient_extracted.allergies.value).toBe("Penicillin?");
   });
 
-  it("maps manual Swiss vaccine brand labels to canonical antigens", () => {
+  it("maps manual Swiss vaccine brand labels and sticker subtitles to canonical antigens", () => {
     expect(inferAntigensFromLabel("Boostrix")).toEqual(["d", "T", "pa"]);
+    expect(inferAntigensFromLabel("Boostrix® Polio dTpa-IPV")).toEqual(["d", "T", "pa", "IPV"]);
+    expect(inferAntigensFromLabel("Revaxis® dT-IPV")).toEqual(["d", "T", "IPV"]);
+    expect(inferAntigensFromLabel("Efluelda® Grippe Hochdosis")).toEqual(["INFLUENZA"]);
+    expect(inferAntigensFromLabel("Shingrix® Zona (Herpès zoster)")).toEqual(["HZ"]);
     expect(inferAntigensFromLabel("Bexsero")).toEqual(["MEN_B"]);
     expect(inferAntigensFromLabel("Gardasil 9")).toEqual(["HPV"]);
+    expect(inferAntigensFromLabel("Revaxis?")).toBeNull();
   });
 });
 

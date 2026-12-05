@@ -77,9 +77,15 @@ function parseDate(raw: string | null): [DatePrecision, string | null] {
 function extractDose(raw: VisionDose, id: string): [ExtractedDose, string[]] {
   const warnings: string[] = [];
   const uncertain = new Set(raw.uncertain_fields);
-  const [datePrecision, parsedDate] = uncertain.has("date")
-    ? (["illegible", null] as const)
-    : parseDate(raw.date_raw);
+  const [rawPrecision, rawParsedDate] = parseDate(raw.date_raw);
+  const hasUncertainDateChars = UNCERTAIN_TEXT.test(raw.date_raw ?? "");
+  // Keep clean year-only ("1968") or month/year ("06.2004") readings as partial rather than illegible
+  // even when a vision model lists "date" in uncertain_fields solely because day/month are absent.
+  const [datePrecision, parsedDate] =
+    uncertain.has("date") &&
+    (hasUncertainDateChars || (rawPrecision !== "year_only" && rawPrecision !== "month_year"))
+      ? (["illegible", null] as const)
+      : ([rawPrecision, rawParsedDate] as const);
   if (datePrecision === "illegible") {
     warnings.push("Data ausente, incerta ou inválida. Confira a data e o ano na caderneta.");
   } else if (datePrecision === "year_only") {
@@ -161,7 +167,8 @@ function extractPatient(raw: VisionPatientHeader): [PatientHeader, string[]] {
     birthDate = null;
     warnings.push("Confiança de leitura da data de nascimento baixa ou não informada.");
   }
-  const canton = CANTON_BY_ZIP.get(raw.postal_code?.trim() ?? "") ?? null;
+  const zip = /\b(\d{4})\b/.exec(raw.postal_code ?? "")?.[1] ?? "";
+  const canton = CANTON_BY_ZIP.get(zip) ?? null;
   if (raw.postal_code && canton === null) {
     warnings.push("Não foi possível identificar o cantão pelo código postal na tabela do pacote.");
   }

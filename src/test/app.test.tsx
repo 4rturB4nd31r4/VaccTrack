@@ -131,16 +131,29 @@ describe("VaccineNavigatorApp UI flow", () => {
       </QueryClientProvider>,
     );
 
-    // Allergies field should display Penicillin?
-    expect(await screen.findByDisplayValue("Penicillin?")).toBeInTheDocument();
+    // Allergies field should display Penicillin? and flag it as malformed, blocking Next and Confirm all
+    const allergiesInput = await screen.findByDisplayValue("Penicillin?");
+    expect(allergiesInput).toBeInTheDocument();
+    expect(screen.getByText(DICTS.de.commaListInvalid)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: DICTS.de.next })).toBeDisabled();
+    expect(screen.getByRole("button", { name: DICTS.de.confirmAll })).toBeDisabled();
+
+    // Fix malformed "Penicillin?" to clean comma-separated entry -> Next enables
+    fireEvent.change(allergiesInput, { target: { value: "Penicillin" } });
+    expect(screen.queryByText(DICTS.de.commaListInvalid)).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: DICTS.de.next })).toBeEnabled();
 
     // Move to Triage and run evaluation
     fireEvent.click(screen.getByRole("button", { name: DICTS.de.next }));
     fireEvent.click(await screen.findByRole("button", { name: /Analys/i }));
 
-    // The dashboard renders the result returned by the API.
+    // The dashboard renders the result returned by the API, including concrete missing-booklet details.
     expect(await screen.findByText("78")).toBeInTheDocument();
     expect(screen.getByText("BE")).toBeInTheDocument();
+    const statusBanner = screen.getByRole("status");
+    expect(statusBanner.textContent).toContain("1968 · Tetanus");
+    expect(statusBanner.textContent).toContain("lt. Pat.");
+    expect(statusBanner.textContent).toContain("Penicillin");
 
     // Return to triage, update triage, and analyse the updated snapshot.
     fireEvent.click(screen.getByRole("button", { name: DICTS.de.backToTriage }));
@@ -151,7 +164,7 @@ describe("VaccineNavigatorApp UI flow", () => {
     const calls = vi.mocked(fetch).mock.calls;
     const after = JSON.parse(String(calls[1]?.[1]?.body)) as VaccineSessionPayload;
     expect(after.pharmacist_triage.is_pregnant).toBe(false);
-    expect(after.patient_extracted.allergies.value).toBe("Penicillin?");
+    expect(after.patient_extracted.allergies.value).toBe("Penicillin");
 
     // Switch to Patient Mode (Part A)
     fireEvent.click(screen.getByRole("button", { name: /Der Person zeigen|Show to patient/i }));
@@ -190,6 +203,8 @@ describe("VaccineNavigatorApp UI flow", () => {
     });
 
     expect(await screen.findByAltText(`${copy.page} 1`)).toHaveAttribute("src", "blob:fictional-booklet");
+    // Once pages are loaded, the redundant fictional-data confirmation checkbox is no longer shown below thumbnails
+    expect(screen.queryByRole("checkbox", { name: copy.fictionalConfirmed })).not.toBeInTheDocument();
     const nextBtn = screen.getByRole("button", { name: copy.next });
     expect(nextBtn).toBeDisabled();
     expect(screen.getByText(copy.blockers)).toBeInTheDocument();
@@ -427,6 +442,11 @@ describe("VaccineNavigatorApp UI flow", () => {
 
     const confirmAllBtn = await screen.findByRole("button", { name: copy.confirmAll });
     const nextBtn = screen.getByRole("button", { name: copy.next });
+    // Malformed "Penicillin?" blocks Confirm all and Next until corrected to a valid comma-separated list
+    expect(confirmAllBtn).toBeDisabled();
+    expect(nextBtn).toBeDisabled();
+    fireEvent.change(screen.getByDisplayValue("Penicillin?"), { target: { value: "Penicillin" } });
+
     expect(confirmAllBtn).toBeEnabled();
     expect(nextBtn).toBeDisabled();
     expect(screen.getAllByRole("button", { name: copy.confirm }).length).toBeGreaterThan(2);
@@ -440,7 +460,7 @@ describe("VaccineNavigatorApp UI flow", () => {
     expect(nextBtn).toBeEnabled();
   });
 
-  it("blocks individual and bulk confirmation when B3 has an IPV mismatch", async () => {
+  it("blocks individual and bulk confirmation when B3 has an IPV mismatch, and unblocks after removing IPV via antigen popover", async () => {
     const qc = new QueryClient();
     const copy = DICTS.de;
     const Wrapper = () => {
@@ -450,7 +470,13 @@ describe("VaccineNavigatorApp UI flow", () => {
         s.patient_extracted = {
           ...s.patient_extracted,
           birth_date: { ...s.patient_extracted.birth_date, verified_by_pharmacist: true },
-          allergies: { ...s.patient_extracted.allergies, verified_by_pharmacist: true },
+          allergies: {
+            ...s.patient_extracted.allergies,
+            value: "Penicillin",
+            read_status: "verified",
+            needs_review: false,
+            verified_by_pharmacist: true,
+          },
           remarks: { ...s.patient_extracted.remarks, verified_by_pharmacist: true },
         };
         s.vaccinations_extracted = s.vaccinations_extracted.map((v) =>
@@ -481,7 +507,18 @@ describe("VaccineNavigatorApp UI flow", () => {
     const row = (await screen.findByDisplayValue("Boostrix® dTpa")).closest("tr")!;
     expect(within(row).queryByRole("button", { name: copy.confirm })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: copy.confirmAll })).toBeDisabled();
+    expect(screen.getByRole("button", { name: copy.next })).toBeDisabled();
     expect(within(row).getByText(/Antigene passen nicht/i)).toBeInTheDocument();
+
+    // Remove the spurious IPV antigen via the vaccine's own input normalization or antigen popover
+    fireEvent.click(within(row).getByRole("button", { name: copy.editAntigens }));
+    // Possible antigens for "Boostrix® dTpa" are d, T, pa — switching vaccine to "Boostrix® dTpa" or re-typing resets antigens cleanly
+    fireEvent.change(within(row).getByLabelText(copy.vaccine), { target: { value: "Boostrix" } });
+    expect(within(row).queryByText(/Antigene passen nicht/i)).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: copy.confirmAll })).toBeEnabled();
+    const confirmBtn = within(row).getByRole("button", { name: copy.confirm });
+    fireEvent.click(confirmBtn);
+    expect(screen.getByRole("button", { name: copy.next })).toBeEnabled();
   });
 
   it("keeps triage defaults as Not asked and vaccines all selected, and switches triage with All No / All Not asked", async () => {
@@ -500,14 +537,14 @@ describe("VaccineNavigatorApp UI flow", () => {
     await screen.findByDisplayValue("Td-pur");
     fireEvent.click(screen.getByRole("button", { name: copy.next }));
 
-    // Default: all 9 tri-state questions are "Not asked", prescription is "No"
+    // Default: all 10 tri-state questions (including COVID-19 6m infection) are "Not asked", prescription is "No"
     const allNotAskedBtn = await screen.findByRole("button", { name: copy.allNotAsked });
     const allNoBtn = screen.getByRole("button", { name: copy.allNo });
     expect(allNotAskedBtn).toBeDisabled();
     expect(allNoBtn).toBeEnabled();
 
     const pregnantGroup = screen.getByRole("radiogroup", { name: copy.q_is_pregnant });
-    const covidGroup = screen.getByRole("radiogroup", {
+    const covidInfectionGroup = screen.getByRole("radiogroup", {
       name: copy.q_has_confirmed_covid19_infection_last_six_months,
     });
     const prescriptionGroup = screen.getByRole("radiogroup", { name: copy.q_has_medical_prescription });
@@ -515,7 +552,7 @@ describe("VaccineNavigatorApp UI flow", () => {
       "aria-checked",
       "true",
     );
-    expect(within(covidGroup).getByRole("radio", { name: copy.notAsked })).toHaveAttribute(
+    expect(within(covidInfectionGroup).getByRole("radio", { name: copy.notAsked })).toHaveAttribute(
       "aria-checked",
       "true",
     );
@@ -550,11 +587,11 @@ describe("VaccineNavigatorApp UI flow", () => {
       "aria-checked",
       "true",
     );
-    expect(within(covidGroup).getByRole("radio", { name: copy.no })).toHaveAttribute(
+    expect(within(prescriptionGroup).getByRole("radio", { name: copy.no })).toHaveAttribute(
       "aria-checked",
       "true",
     );
-    expect(within(prescriptionGroup).getByRole("radio", { name: copy.no })).toHaveAttribute(
+    expect(within(covidInfectionGroup).getByRole("radio", { name: copy.no })).toHaveAttribute(
       "aria-checked",
       "true",
     );
@@ -571,7 +608,7 @@ describe("VaccineNavigatorApp UI flow", () => {
       "aria-checked",
       "true",
     );
-    expect(within(covidGroup).getByRole("radio", { name: copy.notAsked })).toHaveAttribute(
+    expect(within(covidInfectionGroup).getByRole("radio", { name: copy.notAsked })).toHaveAttribute(
       "aria-checked",
       "true",
     );
@@ -744,7 +781,9 @@ describe("VaccineNavigatorApp UI flow", () => {
     expect(within(manualRow).getByText("85%")).toBeInTheDocument();
 
     // 3. Enter patient birth date 14.03.1992 -> BOTH unconfirmed two-digit rows upgrade to 92% (birth_date)
-    const dobInput = screen.getByPlaceholderText(copy.birthDateHint);
+    const dobInput = within(document.getElementById("panel-patient_birth_date")!).getByPlaceholderText(
+      copy.birthDateHint,
+    );
     fireEvent.change(dobInput, { target: { value: "14031992" } });
     expect(within(ocrRow).getByText("92%")).toBeInTheDocument();
     expect(within(manualRow).getByText("92%")).toBeInTheDocument();
@@ -822,7 +861,15 @@ describe("VaccineNavigatorApp UI flow", () => {
     );
 
     await screen.findByDisplayValue("14.06.2004");
-    fireEvent.click(screen.getByRole("button", { name: copy.next }));
+    // B1's illegible FSME row ("19/1.16") blocks Next and Confirm all until ignored or fixed
+    const nextBtn = screen.getByRole("button", { name: copy.next });
+    expect(nextBtn).toBeDisabled();
+    expect(screen.getByRole("button", { name: copy.confirmAll })).toBeDisabled();
+    const illegibleRow = screen.getByDisplayValue("19/1.16").closest("tr")!;
+    expect(within(illegibleRow).queryByRole("button", { name: copy.confirm })).not.toBeInTheDocument();
+    fireEvent.click(within(illegibleRow).getByRole("button", { name: copy.ignore }));
+    expect(nextBtn).toBeEnabled();
+    fireEvent.click(nextBtn);
     const cantonCombo = await screen.findByRole("combobox", { name: copy.canton });
     const cantonBox = document.getElementById("box-patient_canton")!;
     expect(cantonBox).not.toBeNull();
@@ -887,7 +934,10 @@ describe("VaccineNavigatorApp UI flow", () => {
     const vaccineInputs = screen.getAllByLabelText(copy.vaccine);
     const customInput = vaccineInputs.at(-1)!;
     const customRow = customInput.closest("tr")!;
+    // Empty manual draft must not display an antigen-mismatch warning before a vaccine is entered
+    expect(within(customRow).queryByText(copy.antigenMismatch)).not.toBeInTheDocument();
     fireEvent.change(customInput, { target: { value: "Custom Tick Shot" } });
+    expect(within(customRow).getByText(copy.antigenMismatch)).toBeInTheDocument();
 
     // Edit antigens manually via the antigen popover without ignoring the row
     fireEvent.click(within(customRow).getByRole("button", { name: copy.editAntigens }));
@@ -908,5 +958,168 @@ describe("VaccineNavigatorApp UI flow", () => {
 
     const meningoCard = screen.getByRole("article", { name: VACCINE_NAMES.meningococcal.de }) as HTMLElement;
     expect(within(meningoCard).getByText(/Aktion erforderlich/)).toBeInTheDocument();
+  });
+
+  it("displays an explicit localized Cancel button on the New session confirmation modal", async () => {
+    const copy = DICTS.de;
+    render(<VaccineNavigatorApp />);
+    fireEvent.click(screen.getByRole("button", { name: copy.manual }));
+    expect(await screen.findByText(copy.emptyRows)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: copy.newSession }));
+    const cancelBtn = await screen.findByRole("button", { name: copy.cancel });
+    expect(cancelBtn).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "✕" })).not.toBeInTheDocument();
+
+    // Clicking Cancel keeps the current session open
+    fireEvent.click(cancelBtn);
+    expect(screen.getByText(copy.emptyRows)).toBeInTheDocument();
+  });
+
+  it("shows calculation drawers on verdict cards and renders compact reference links without raw URLs in both pharmacist and patient views", async () => {
+    const copy = DICTS.de;
+    render(<VaccineNavigatorApp />);
+
+    // Load B5 sample, confirm all, mark All No in triage, and evaluate
+    const sampleBtn = screen.getByRole("button", { name: copy.loadSample });
+    fireEvent.keyDown(sampleBtn, { key: "ArrowDown" });
+    fireEvent.click(await screen.findByRole("menuitem", { name: "B5 · VD" }));
+    await screen.findByDisplayValue("Bexsero");
+
+    fireEvent.click(screen.getByRole("button", { name: copy.confirmAll }));
+    fireEvent.click(screen.getByRole("button", { name: copy.next }));
+    fireEvent.click(await screen.findByRole("button", { name: copy.allNo }));
+    fireEvent.click(screen.getByRole("button", { name: copy.evaluate }));
+
+    // Every card displays a Show calculation accordion trigger and zero raw URLs leak into visible text
+    const cards = await screen.findAllByRole("article");
+    expect(cards).toHaveLength(8);
+    for (const card of cards) {
+      expect(within(card).getByRole("button", { name: copy.showCalc })).toBeInTheDocument();
+      expect(card.textContent).not.toMatch(/https?:\/\//);
+    }
+
+    // Opening Show calculation on DTP displays the computed steps
+    const dtpCard = screen.getByRole("article", { name: VACCINE_NAMES.dt_dtpa.de });
+    fireEvent.click(within(dtpCard).getByRole("button", { name: copy.showCalc }));
+    expect(within(dtpCard).getByText("04.06.2029")).toBeInTheDocument();
+
+    // Switch to Patient view: displays summary badges, Next due pills, and zero raw URLs
+    fireEvent.click(screen.getByRole("button", { name: copy.showPatient }));
+    const patientHeading = await screen.findByRole("heading", { level: 1, name: copy.appName });
+    const reportArticle = patientHeading.closest("article")!;
+    expect(reportArticle.textContent).toContain(copy.patientReportTitle);
+    expect(reportArticle.textContent).not.toMatch(/https?:\/\//);
+  });
+
+  it("renders a new manual row neutrally, disables adding a second empty row until filled, drops empty manual rows on photo upload, and clears patient hover when leaving", async () => {
+    const copy = DICTS.de;
+    const ocrSession = demoSession("B2");
+    ocrSession.booklet_pages = ocrSession.booklet_pages.slice(0, 1);
+    const ocrRow = ocrSession.vaccinations_extracted.find((entry) => entry.source_region?.page_index === 0)!;
+    ocrSession.patient_extracted.birth_date = {
+      ...ocrSession.patient_extracted.birth_date,
+      needs_review: true,
+      read_status: "needs_review",
+      verified_by_pharmacist: false,
+    };
+    ocrSession.vaccinations_extracted = [{ ...ocrRow, verified_by_pharmacist: false }];
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((input: string) => {
+        if (input === "/api/v1/extract") return Promise.resolve(Response.json(ocrSession));
+        throw new Error(`Unexpected request to ${input}`);
+      }),
+    );
+    vi.stubGlobal(
+      "URL",
+      class extends URL {
+        static override createObjectURL() {
+          return "blob:uploaded-cover";
+        }
+      },
+    );
+
+    const { container } = render(<VaccineNavigatorApp />);
+    fireEvent.click(screen.getByRole("button", { name: copy.manual }));
+    expect(await screen.findByText(copy.emptyRows)).toBeInTheDocument();
+
+    // 1. Adding a manual dose starts neutrally (no red background / no "illegible" / no antigen mismatch) and disables "+ Add dose"
+    const addBtn = screen.getByRole("button", { name: copy.addRow });
+    expect(addBtn).toBeEnabled();
+    fireEvent.click(addBtn);
+
+    expect(addBtn).toBeDisabled();
+    const dateInput = screen.getByLabelText(copy.date);
+    const vaccineInput = screen.getByLabelText(copy.vaccine);
+    const manualRow = dateInput.closest("tr")!;
+    expect(manualRow.className).not.toContain("bg-danger-soft");
+    expect(within(manualRow).queryByText(new RegExp(copy.illegible, "i"))).not.toBeInTheDocument();
+    expect(within(manualRow).queryByText(copy.antigenMismatch)).not.toBeInTheDocument();
+    expect(within(manualRow).getByText(copy.newEntry)).toBeInTheDocument();
+    expect(dateInput).toHaveAttribute("aria-invalid", "false");
+    expect(vaccineInput).toHaveAttribute("aria-invalid", "false");
+
+    // 2. Filling both a valid date and a vaccine immediately re-enables "+ Add dose"
+    fireEvent.change(vaccineInput, { target: { value: "Boostrix" } });
+    expect(addBtn).toBeDisabled();
+    fireEvent.change(dateInput, { target: { value: "12.03.2022" } });
+    expect(addBtn).toBeEnabled();
+
+    // Add a second empty manual row (now 1 filled manual row + 1 empty manual row)
+    fireEvent.click(addBtn);
+    expect(addBtn).toBeDisabled();
+    expect(screen.getAllByLabelText(copy.date)).toHaveLength(2);
+
+    // 3. Upload a booklet photo via "+ Add page" -> empty manual row is dropped, filled manual row + OCR row remain
+    fireEvent.click(screen.getByRole("checkbox", { name: copy.fictionalConfirmed }));
+    fireEvent.change(container.querySelector("input[type=file]")!, {
+      target: { files: [new File(["cover"], "B2_Rochat_p1-2.jpg", { type: "image/jpeg" })] },
+    });
+
+    expect(await screen.findByDisplayValue(ocrRow.vaccine_raw)).toBeInTheDocument();
+    expect(screen.getByDisplayValue("Boostrix")).toBeInTheDocument();
+    expect(screen.getAllByLabelText(copy.date)).toHaveLength(2);
+    expect(screen.getByRole("button", { name: copy.addRow })).toBeEnabled();
+
+    // 4. Rapid hover enter + leave on Remarks (same frame / pointer moving outside) must not leave Remarks highlighted
+    const remarksPanel = document.getElementById("panel-patient_remarks")!;
+    const remarksBox = document.getElementById("box-patient_remarks")!;
+    fireEvent.mouseEnter(remarksPanel);
+    expect(remarksPanel.className).toContain("bg-info-soft");
+    expect(remarksBox.className).toContain("border-info");
+
+    fireEvent.mouseLeave(remarksPanel);
+    expect(remarksPanel.className).not.toContain("bg-info-soft");
+    expect(remarksBox.className).not.toContain("border-info");
+
+    // Also verify pointer moving onto non-selectable whitespace clears hover even if mouseLeave was skipped
+    fireEvent.mouseEnter(remarksPanel);
+    expect(remarksBox.className).toContain("border-info");
+    fireEvent(document.body, new Event("pointermove", { bubbles: true }));
+    expect(remarksPanel.className).not.toContain("bg-info-soft");
+    expect(remarksBox.className).not.toContain("border-info");
+
+    // 5. Clicking "Confirm reading" on a patient field or vaccination row (which focuses the button) must NOT stick a blue highlight
+    const birthPanel = document.getElementById("panel-patient_birth_date")!;
+    const birthBox = document.getElementById("box-patient_birth_date")!;
+    const confirmBirthBtn = within(birthPanel).getByRole("button", { name: copy.confirm });
+    fireEvent.mouseEnter(birthPanel);
+    fireEvent.focus(confirmBirthBtn);
+    fireEvent.click(confirmBirthBtn);
+    fireEvent.mouseLeave(birthPanel);
+    expect(birthPanel.className).not.toContain("bg-info-soft");
+    expect(birthBox.className).not.toContain("border-info");
+
+    const ocrTr = screen.getByDisplayValue(ocrRow.vaccine_raw).closest("tr")!;
+    const ocrBox = document.getElementById(`box-${ocrTr.dataset.selectableId}`)!;
+    const confirmRowBtn = within(ocrTr).getByRole("button", { name: copy.confirm });
+    fireEvent.mouseEnter(ocrTr);
+    fireEvent.focus(confirmRowBtn);
+    fireEvent.click(confirmRowBtn);
+    fireEvent.mouseLeave(ocrTr);
+    expect(ocrTr.className).not.toContain("bg-info-soft");
+    expect(ocrBox.className).not.toContain("border-info");
   });
 });

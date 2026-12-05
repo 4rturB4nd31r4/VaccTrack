@@ -4,15 +4,83 @@ import type {
   VaccinationEntry,
   VaccineSessionPayload,
 } from "@/types/contract";
+import { isConfirmedExtraRow, isNegativePatientNote } from "./clinicalNotes";
 import { parseSwissDate } from "./dates";
 import { expectedAntigensForLabel } from "./vaccineMap";
 
 const PATIENT_FIELD_KEYS = ["birth_date", "allergies", "remarks"] as const;
 
-/** A row still blocks evaluation when it needs review and the pharmacist neither confirmed nor ignored it. */
+/**
+ * Purely administrative dose-sequence/booster annotations printed on booklets
+ * (never clinical caveats, allergies, self-reports such as "lt. Pat.", or "(recopié)").
+ */
+const BENIGN_DOSE_NOTE =
+  /^(?:\d+\.?|\d+\s*\/\s*\d+|\d+(?:re|e|st|nd|rd|th)?\.?\s*(?:dose|dosis)|auffrischung|rappel|booster|pneumokokken\s+ppv23)$/i;
+
+export function hasUnresolvedRowNote(note: string | null | undefined): boolean {
+  const trimmed = note?.trim();
+  return Boolean(trimmed && !BENIGN_DOSE_NOTE.test(trimmed));
+}
+
+const VALID_LIST_ITEM = /^(?:\p{L}|[\p{L}\p{N}][\p{L}\p{N}\s'’()./-]*[\p{L}\p{N})])$/u;
+
+/**
+ * Allergies and remarks must be empty or a clean comma-separated list of items
+ * (no uncertainty markers such as "?", ";", "...", newlines, or stray punctuation).
+ */
+export function isValidCommaList(value: string | null | undefined): boolean {
+  if (!value || !value.trim()) return true;
+  if (/[\r\n?;!…[\]{}|*•]|(\.\.)/.test(value)) return false;
+  const items = value.split(",");
+  return items.every((raw) => {
+    const item = raw.trim();
+    return Boolean(item && /\p{L}/u.test(item) && VALID_LIST_ITEM.test(item));
+  });
+}
+
+/** True when a manual row has not had any field filled in yet. */
+export function isEmptyManualRow(v: VaccinationEntry): boolean {
+  return (
+    v.source === "manual" &&
+    !v.ignored &&
+    !v.date_raw.trim() &&
+    !v.vaccine_raw.trim() &&
+    !v.lot_number?.trim() &&
+    !v.notes?.trim()
+  );
+}
+
+/**
+ * True when a manual row is still being filled in (missing date or vaccine),
+ * without an actively typed illegible date. Rendered neutrally instead of as a red OCR error.
+ */
+export function isManualDraft(v: VaccinationEntry): boolean {
+  if (v.ignored || v.source !== "manual") return false;
+  const hasTypedIllegibleDate = Boolean(v.date_raw.trim()) && v.date_precision === "illegible";
+  if (hasTypedIllegibleDate) return false;
+  return !v.date_raw.trim() || !v.vaccine_raw.trim();
+}
+
+/** True when an active (non-ignored) row has a red/blocking error that must be fixed or ignored. */
+export function isRowInvalid(v: VaccinationEntry): boolean {
+  if (v.ignored) return false;
+  return (
+    v.date_precision === "illegible" ||
+    v.read_status === "unverifiable" ||
+    !v.date_raw.trim() ||
+    !v.vaccine_raw.trim()
+  );
+}
+
+/** True when at least one active manual row is still incomplete or invalid (gates "+ Add dose"). */
+export function hasIncompleteManualRow(rows: VaccinationEntry[]): boolean {
+  return rows.some((v) => v.source === "manual" && !v.ignored && isRowInvalid(v));
+}
+
+/** A row still blocks evaluation when it is invalid, has mismatched antigens, or needs review and has not been confirmed or ignored. */
 export function rowBlocks(v: VaccinationEntry): boolean {
   if (v.ignored) return false;
-  if (!isAntigenSelectionValid(v)) return true;
+  if (isRowInvalid(v) || !isAntigenSelectionValid(v)) return true;
   return (v.needs_review || v.read_status !== "verified" ||
     v.date_precision !== "full" || v.mapped_antigens.length === 0) && !v.verified_by_pharmacist;
 }
@@ -25,42 +93,60 @@ export function isAntigenSelectionValid(v: Pick<VaccinationEntry, "vaccine_raw" 
 }
 
 export function isRowConfirmable(v: VaccinationEntry): boolean {
-  return !v.ignored && !v.verified_by_pharmacist &&
-    Boolean(v.vaccine_raw.trim() || v.date_raw.trim()) && isAntigenSelectionValid(v);
+  return !v.ignored && !v.verified_by_pharmacist && !isRowInvalid(v) && isAntigenSelectionValid(v);
 }
 
-export function hasUnconfirmedEntries(p: VaccineSessionPayload): boolean {
+export function hasBlockingValidationError(p: VaccineSessionPayload, birthDateInput?: string): boolean {
+  const birthInvalid =
+    birthDateInput !== undefined
+      ? birthDateInput.trim() !== "" && parseSwissDate(birthDateInput) === null
+      : false;
+  const allergiesMalformed = !isValidCommaList(p.patient_extracted.allergies.value);
+  const remarksMalformed = !isValidCommaList(p.patient_extracted.remarks.value);
+  return (
+    birthInvalid ||
+    allergiesMalformed ||
+    remarksMalformed ||
+    p.vaccinations_extracted.some((row) => !row.ignored && (isRowInvalid(row) || !isAntigenSelectionValid(row)))
+  );
+}
+
+export function hasUnconfirmedEntries(p: VaccineSessionPayload, birthDateInput?: string): boolean {
+  if (hasBlockingValidationError(p, birthDateInput)) return false;
   const hasFlaggedPatient = PATIENT_FIELD_KEYS.some((key) => {
     const field = p.patient_extracted[key];
     return field.needs_review && !field.verified_by_pharmacist;
   });
-  return hasFlaggedPatient || p.vaccinations_extracted.some((row) =>
-    !row.ignored && (!isAntigenSelectionValid(row) || isRowConfirmable(row)),
-  );
+  return hasFlaggedPatient || p.vaccinations_extracted.some(isRowConfirmable);
 }
 
-export function canConfirmAllEntries(p: VaccineSessionPayload): boolean {
-  const activeRows = p.vaccinations_extracted.filter((row) => !row.ignored);
-  return activeRows.every(isAntigenSelectionValid) && hasUnconfirmedEntries(p);
+export function canConfirmAllEntries(p: VaccineSessionPayload, birthDateInput?: string): boolean {
+  return hasUnconfirmedEntries(p, birthDateInput);
 }
 
 export function confirmAllEntries(p: VaccineSessionPayload): VaccineSessionPayload {
   const verifyField = <K extends (typeof PATIENT_FIELD_KEYS)[number]>(
+    key: K,
     field: VaccineSessionPayload["patient_extracted"][K],
-  ): VaccineSessionPayload["patient_extracted"][K] => ({
-    ...field,
-    verified_by_pharmacist: true,
-    read_status: "verified",
-    needs_review: false,
-  });
+  ): VaccineSessionPayload["patient_extracted"][K] => {
+    if ((key === "allergies" || key === "remarks") && !isValidCommaList(field.value)) {
+      return field;
+    }
+    return {
+      ...field,
+      verified_by_pharmacist: true,
+      read_status: "verified",
+      needs_review: false,
+    };
+  };
 
   return {
     ...p,
     patient_extracted: {
       ...p.patient_extracted,
-      birth_date: verifyField(p.patient_extracted.birth_date),
-      allergies: verifyField(p.patient_extracted.allergies),
-      remarks: verifyField(p.patient_extracted.remarks),
+      birth_date: verifyField("birth_date", p.patient_extracted.birth_date),
+      allergies: verifyField("allergies", p.patient_extracted.allergies),
+      remarks: verifyField("remarks", p.patient_extracted.remarks),
     },
     vaccinations_extracted: p.vaccinations_extracted.map((v) =>
       isRowConfirmable(v) ? { ...v, verified_by_pharmacist: true } : v,
@@ -71,6 +157,10 @@ export function confirmAllEntries(p: VaccineSessionPayload): VaccineSessionPaylo
 export interface Blockers {
   birthDateInvalid: boolean;
   birthDateUnconfirmed: boolean;
+  allergiesMalformed: boolean;
+  remarksMalformed: boolean;
+  incompleteManualRows: string[];
+  invalidRows: string[];
   rows: string[];
   noCanton: boolean;
   noVaccines: boolean;
@@ -78,17 +168,35 @@ export interface Blockers {
 
 export function getBlockers(p: VaccineSessionPayload, birthDateInput: string): Blockers {
   const bd = p.patient_extracted.birth_date;
+  const incompleteManualRows = p.vaccinations_extracted.filter(isManualDraft).map((v) => v.id);
+  const draftSet = new Set(incompleteManualRows);
+  const invalidRows = p.vaccinations_extracted
+    .filter((v) => isRowInvalid(v) && !draftSet.has(v.id))
+    .map((v) => v.id);
+  const invalidSet = new Set([...incompleteManualRows, ...invalidRows]);
   return {
     birthDateInvalid: birthDateInput.trim() !== "" && parseSwissDate(birthDateInput) === null,
     birthDateUnconfirmed: bd.needs_review && !bd.verified_by_pharmacist,
-    rows: p.vaccinations_extracted.filter(rowBlocks).map((v) => v.id),
+    allergiesMalformed: !isValidCommaList(p.patient_extracted.allergies.value),
+    remarksMalformed: !isValidCommaList(p.patient_extracted.remarks.value),
+    incompleteManualRows,
+    invalidRows,
+    rows: p.vaccinations_extracted.filter((v) => rowBlocks(v) && !invalidSet.has(v.id)).map((v) => v.id),
     noCanton: !p.session_context.pharmacy_canton,
     noVaccines: p.session_context.requested_vaccines.length === 0,
   };
 }
 
 export function canProceedToTriage(b: Blockers): boolean {
-  return !b.birthDateInvalid && !b.birthDateUnconfirmed && b.rows.length === 0;
+  return (
+    !b.birthDateInvalid &&
+    !b.birthDateUnconfirmed &&
+    !b.allergiesMalformed &&
+    !b.remarksMalformed &&
+    b.incompleteManualRows.length === 0 &&
+    b.invalidRows.length === 0 &&
+    b.rows.length === 0
+  );
 }
 
 export function canEvaluate(b: Blockers): boolean {
@@ -126,6 +234,94 @@ export function inferHistoryStatus(p: VaccineSessionPayload): HistoryStatus {
     return "partial_booklet";
   }
   return "from_booklet";
+}
+
+export type HistoryGapCode =
+  | "missing_birth_date"
+  | "no_doses"
+  | "ignored_rows"
+  | "partial_dates"
+  | "unmapped_vaccines"
+  | "unverified_notes"
+  | "unclear_page"
+  | "patient_notes";
+
+export interface HistoryGap {
+  code: HistoryGapCode;
+  items: string[];
+  count: number;
+}
+
+function rowLabel(row: VaccinationEntry): string {
+  return [row.date_raw.trim(), row.vaccine_raw.trim()].filter(Boolean).join(" · ") || row.page_section;
+}
+
+/** Return concrete, actionable booklet gaps and notes explaining why booklet information is incomplete or needs clarification. */
+export function getHistoryStatusDetails(p: VaccineSessionPayload): HistoryGap[] {
+  const gaps: HistoryGap[] = [];
+  const activeRows = p.vaccinations_extracted.filter((row) => !row.ignored);
+  const ignoredRows = p.vaccinations_extracted.filter((row) => row.ignored);
+  const hasBookletOrigin =
+    p.booklet_pages.length > 0 || activeRows.some((row) => row.source === "ocr");
+  const bd = p.patient_extracted.birth_date;
+  const hasConfirmedBirth = Boolean(bd.value) && (!bd.needs_review || bd.verified_by_pharmacist);
+
+  if (hasBookletOrigin && !hasConfirmedBirth) {
+    gaps.push({ code: "missing_birth_date", items: [], count: 1 });
+  }
+  if (hasBookletOrigin && activeRows.length === 0) {
+    gaps.push({ code: "no_doses", items: [], count: 1 });
+  }
+  if (ignoredRows.length > 0 || p.has_ignored_entries) {
+    gaps.push({
+      code: "ignored_rows",
+      items: ignoredRows.map(rowLabel),
+      count: ignoredRows.length || 1,
+    });
+  }
+  const partialRows = activeRows.filter(
+    (row) => row.date_precision !== "full" || !row.date_parsed,
+  );
+  if (partialRows.length > 0) {
+    gaps.push({
+      code: "partial_dates",
+      items: partialRows.map(rowLabel),
+      count: partialRows.length,
+    });
+  }
+  const unmappedRows = activeRows.filter(
+    (row) => row.mapped_antigens.length === 0 && !isConfirmedExtraRow(row),
+  );
+  if (unmappedRows.length > 0) {
+    gaps.push({
+      code: "unmapped_vaccines",
+      items: unmappedRows.map(rowLabel),
+      count: unmappedRows.length,
+    });
+  }
+  const notedRows = activeRows.filter((row) => hasUnresolvedRowNote(row.notes));
+  if (notedRows.length > 0) {
+    gaps.push({
+      code: "unverified_notes",
+      items: notedRows.map((row) => `${rowLabel(row)} (${row.notes!.trim()})`),
+      count: notedRows.length,
+    });
+  }
+  if (p.extraction_warning_codes?.includes("page")) {
+    gaps.push({ code: "unclear_page", items: [], count: 1 });
+  }
+  const patientNotes = [
+    p.patient_extracted.allergies.value?.trim(),
+    p.patient_extracted.remarks.value?.trim(),
+  ].filter((note): note is string => Boolean(note) && !isNegativePatientNote(note));
+  if (patientNotes.length > 0) {
+    gaps.push({
+      code: "patient_notes",
+      items: patientNotes,
+      count: patientNotes.length,
+    });
+  }
+  return gaps;
 }
 
 /** True when document-level vaccination history is unknown or incomplete (no record, ignored rows, or unclear pages). */

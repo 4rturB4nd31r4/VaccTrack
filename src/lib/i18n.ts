@@ -12,6 +12,7 @@ const en = {
   today: "Today",
   newSession: "New session",
   newSessionConfirm: "Clear this patient? All images and data are removed.",
+  cancel: "Cancel",
   interface: "Interface",
   booklet: "Booklet",
   review: "Review",
@@ -57,7 +58,11 @@ const en = {
   birthDateHint: "dd.mm.yyyy",
   birthDateInvalid: "Enter a valid date as dd.mm.yyyy",
   allergies: "Allergies",
+  allergiesHint: "e.g. Penicillin, Latex",
   remarks: "Remarks",
+  remarksHint: "e.g. Asthma, Anticoagulants",
+  commaListInvalid:
+    "Malformed entry — use a comma-separated list only (e.g. Penicillin, Latex), without “?” or special symbols.",
   privacy: "“New session” clears the images and information in this browser.",
   confidence: "Confidence",
   vaccinations: "Vaccinations",
@@ -77,10 +82,13 @@ const en = {
   ignore: "Ignore",
   ignored: "Ignored",
   restore: "Restore",
-  illegibleHint: "Illegible: confirm or ignore",
+  illegibleHint: "Illegible: fix entry or ignore",
   addRow: "Add dose",
   delete: "Delete",
   manualSource: "Manual",
+  newEntry: "New entry",
+  manualDraftHint: "Enter date and vaccine, or delete",
+  vaccineHint: "e.g. Boostrix, FSME-Immun",
   yearOnly: "year only",
   monthYear: "month/year only",
   illegible: "illegible",
@@ -109,6 +117,24 @@ const en = {
   hist_desc_manual_entry: "All vaccination entries were entered manually without booklet photos.",
   hist_desc_unknown_no_booklet:
     "No booklet photos or prior doses were recorded. Unknown vaccination status without documentation requires a medical order for OKP coverage.",
+  gap_missing_birth_date:
+    "Date of birth is missing or unconfirmed — verify the patient's birth date on the booklet cover.",
+  gap_no_doses:
+    "No vaccination entries were recorded from the booklet — check for missing pages or add doses manually.",
+  gap_ignored_rows:
+    "Ignored booklet entries ({n}): {items} — verify against the original booklet or earlier records.",
+  gap_ignored_rows_generic:
+    "One or more booklet entries were ignored — verify against the original booklet.",
+  gap_partial_dates:
+    "Incomplete vaccination dates ({n}): {items} — confirm the exact day and month from earlier records.",
+  gap_unmapped_vaccines:
+    "Unrecognized vaccine labels ({n}): {items} — verify the exact vaccine product on the booklet.",
+  gap_unverified_notes:
+    "Unverified or self-reported entries ({n}): {items} — confirm official vaccination proof.",
+  gap_unclear_page:
+    "Page image quality or cropping warning — inspect the physical booklet for hidden or unreadable rows.",
+  gap_patient_notes:
+    "Recorded clinical notes ({items}) — clarify allergies or remarks with the patient before vaccinating.",
   noBookletWarning:
     "Unknown vaccination status without a record needs a medical order for OKP coverage.",
   triage: "Quick triage",
@@ -137,6 +163,12 @@ const en = {
   blockers: "Before analysing:",
   b_birth: "enter a valid date of birth",
   b_birthConfirm: "confirm the date of birth",
+  b_allergies: "fix Allergies (comma-separated list)",
+  b_remarks: "fix Remarks (comma-separated list)",
+  b_manualRows: "complete or delete {n} manual row",
+  b_manualRows_many: "complete or delete {n} manual rows",
+  b_invalidRows: "fix or ignore {n} illegible/incomplete row",
+  b_invalidRows_many: "fix or ignore {n} illegible/incomplete rows",
   b_rows: "confirm or ignore {n} flagged row",
   b_rows_many: "confirm or ignore {n} flagged rows",
   b_canton: "select the pharmacy's canton",
@@ -148,12 +180,21 @@ const en = {
   followUps: "Questions that change the result",
   showPatient: "Show to patient",
   showCalc: "Show calculation",
+  calcUnavailable:
+    "Calculation unavailable until missing or unconfirmed booklet/triage information is clarified.",
   sources: "Official sources",
+  openSource: "Reference",
   nextDue: "Next due",
   minAge: "min. age",
   okpCovered: "Covered by basic insurance (OKP)",
+  okpCoveredShort: "OKP 2027 without Rx",
+  okpNotConfirmedShort: "OKP 2027 to confirm",
   okpFranchise: "no franchise",
   selfPay: "Self-pay",
+  patientReportTitle: "Personal Vaccination Summary",
+  patientReportSubtitle: "Prepared by your Swiss pharmacy according to the official Swiss Vaccination Plan.",
+  patientWhere: "Where",
+  patientCoverage: "Insurance",
   dontKnow: "I don't know — the data does not allow a safe answer.",
   whereToCheck: "Check here",
   doctor: "Doctor",
@@ -178,6 +219,7 @@ const de: Dict = {
   today: "Heute",
   newSession: "Neue Beratung",
   newSessionConfirm: "Diese Person löschen? Alle Bilder und Daten werden entfernt.",
+  cancel: "Abbrechen",
   interface: "Oberfläche",
   booklet: "Impfausweis",
   review: "Prüfung",
@@ -223,7 +265,11 @@ const de: Dict = {
   birthDateHint: "tt.mm.jjjj",
   birthDateInvalid: "Bitte ein gültiges Datum im Format tt.mm.jjjj eingeben",
   allergies: "Allergien",
+  allergiesHint: "z. B. Penicillin, Latex",
   remarks: "Bemerkungen",
+  remarksHint: "z. B. Asthma, Blutverdünner",
+  commaListInvalid:
+    "Ungültiges Format – nur durch Kommas getrennte Einträge angeben (z. B. Penicillin, Latex), ohne «?» oder Sonderzeichen.",
   privacy: "«Neue Beratung» löscht die Bilder und Angaben in diesem Browser.",
   confidence: "Sicherheit",
   vaccinations: "Impfungen",
@@ -243,10 +289,13 @@ const de: Dict = {
   ignore: "Ignorieren",
   ignored: "Ignoriert",
   restore: "Wiederherstellen",
-  illegibleHint: "Unleserlich: bestätigen oder ignorieren",
+  illegibleHint: "Unleserlich: korrigieren oder ignorieren",
   addRow: "Dosis hinzufügen",
   delete: "Löschen",
   manualSource: "Manuell",
+  newEntry: "Neuer Eintrag",
+  manualDraftHint: "Datum und Impfstoff eingeben oder löschen",
+  vaccineHint: "z. B. Boostrix, FSME-Immun",
   yearOnly: "nur Jahr",
   monthYear: "nur Monat/Jahr",
   illegible: "unleserlich",
@@ -275,6 +324,24 @@ const de: Dict = {
   hist_desc_manual_entry: "Alle Impfeinträge wurden ohne Ausweisfotos manuell erfasst.",
   hist_desc_unknown_no_booklet:
     "Es liegen weder Ausweisfotos noch frühere Dosen vor. Ein unbekannter Impfstatus ohne Dokumentation erfordert für die OKP eine ärztliche Anordnung.",
+  gap_missing_birth_date:
+    "Geburtsdatum fehlt oder ist unbestätigt – Geburtsdatum auf der Ausweisseite prüfen.",
+  gap_no_doses:
+    "Keine Impfeinträge aus dem Ausweis erfasst – prüfen, ob Seiten fehlen, oder Dosen manuell ergänzen.",
+  gap_ignored_rows:
+    "Ignorierte Ausweiseinträge ({n}): {items} – im Originalausweis oder in früheren Unterlagen prüfen.",
+  gap_ignored_rows_generic:
+    "Mindestens ein Ausweiseintrag wurde ignoriert – im Originalausweis prüfen.",
+  gap_partial_dates:
+    "Unvollständige Impfdaten ({n}): {items} – genauen Tag und Monat anhand früherer Unterlagen klären.",
+  gap_unmapped_vaccines:
+    "Nicht erkannte Impfstoffnamen ({n}): {items} – genaues Produkt im Ausweis prüfen.",
+  gap_unverified_notes:
+    "Unbestätigte oder selbst berichtete Einträge ({n}): {items} – offiziellen Impfnachweis prüfen.",
+  gap_unclear_page:
+    "Hinweis zur Bildqualität oder zum Bildausschnitt – physischen Ausweis auf fehlende oder unleserliche Zeilen prüfen.",
+  gap_patient_notes:
+    "Erfasste klinische Hinweise ({items}) – Allergien oder Bemerkungen vor der Impfung mit der Person klären.",
   noBookletWarning:
     "Unbekannter Impfstatus ohne Ausweis erfordert für die OKP eine ärztliche Anordnung.",
   triage: "Schnell-Triage",
@@ -303,6 +370,12 @@ const de: Dict = {
   blockers: "Vor der Analyse:",
   b_birth: "gültiges Geburtsdatum eingeben",
   b_birthConfirm: "Geburtsdatum bestätigen",
+  b_allergies: "Allergien korrigieren (Kommaliste)",
+  b_remarks: "Bemerkungen korrigieren (Kommaliste)",
+  b_manualRows: "{n} manuelle Zeile ausfüllen oder löschen",
+  b_manualRows_many: "{n} manuelle Zeilen ausfüllen oder löschen",
+  b_invalidRows: "{n} unleserliche/unvollständige Zeile korrigieren oder ignorieren",
+  b_invalidRows_many: "{n} unleserliche/unvollständige Zeilen korrigieren oder ignorieren",
   b_rows: "{n} markierte Zeile bestätigen oder ignorieren",
   b_rows_many: "{n} markierte Zeilen bestätigen oder ignorieren",
   b_canton: "Kanton der Apotheke wählen",
@@ -314,12 +387,21 @@ const de: Dict = {
   followUps: "Fragen, die das Ergebnis ändern",
   showPatient: "Der Person zeigen",
   showCalc: "Berechnung anzeigen",
+  calcUnavailable:
+    "Keine Berechnung verfügbar, solange fehlende oder unbestätigte Angaben aus Ausweis oder Triage offen sind.",
   sources: "Offizielle Quellen",
+  openSource: "Referenz",
   nextDue: "Nächste Fälligkeit",
   minAge: "Mindestalter",
   okpCovered: "Von der Grundversicherung (OKP) bezahlt",
+  okpCoveredShort: "OKP 2027 ohne Rezept",
+  okpNotConfirmedShort: "OKP 2027 abklären",
   okpFranchise: "ohne Franchise",
   selfPay: "Selbstzahlung",
+  patientReportTitle: "Persönliche Impfübersicht",
+  patientReportSubtitle: "Erstellt von Ihrer Schweizer Apotheke gemäss Schweizerischem Impfplan.",
+  patientWhere: "Ort",
+  patientCoverage: "Versicherung",
   dontKnow: "Ich weiss es nicht – die Daten erlauben keine sichere Antwort.",
   whereToCheck: "Hier prüfen",
   doctor: "Ärztin/Arzt",
@@ -344,6 +426,7 @@ const fr: Dict = {
   newSession: "Nouvelle consultation",
   newSessionConfirm:
     "Effacer cette personne\u202f? Toutes les images et données seront supprimées.",
+  cancel: "Annuler",
   interface: "Interface",
   booklet: "Carnet",
   review: "Vérification",
@@ -389,7 +472,11 @@ const fr: Dict = {
   birthDateHint: "jj.mm.aaaa",
   birthDateInvalid: "Veuillez saisir une date valide au format jj.mm.aaaa",
   allergies: "Allergies",
+  allergiesHint: "ex. Pénicilline, Latex",
   remarks: "Remarques",
+  remarksHint: "ex. Asthme, Anticoagulants",
+  commaListInvalid:
+    "Format invalide\u202f: saisissez uniquement une liste séparée par des virgules (ex. Pénicilline, Latex), sans «\u202f?\u202f» ni symbole spécial.",
   privacy: "« Nouvelle consultation » efface les images et les informations dans ce navigateur.",
   confidence: "Fiabilité",
   vaccinations: "Vaccinations",
@@ -409,10 +496,13 @@ const fr: Dict = {
   ignore: "Ignorer",
   ignored: "Ignoré",
   restore: "Rétablir",
-  illegibleHint: "Illisible\u202f: confirmer ou ignorer",
+  illegibleHint: "Illisible\u202f: corriger ou ignorer",
   addRow: "Ajouter une dose",
   delete: "Supprimer",
   manualSource: "Manuel",
+  newEntry: "Nouvelle entrée",
+  manualDraftHint: "Saisir la date et le vaccin, ou supprimer",
+  vaccineHint: "ex. Boostrix, FSME-Immun",
   yearOnly: "année uniquement",
   monthYear: "mois/année uniquement",
   illegible: "illisible",
@@ -442,6 +532,24 @@ const fr: Dict = {
   hist_desc_manual_entry: "Toutes les vaccinations ont été saisies manuellement sans photo du carnet.",
   hist_desc_unknown_no_booklet:
     "Aucune photo de carnet ni dose antérieure n'est enregistrée. Un statut vaccinal inconnu sans documentation nécessite une ordonnance médicale pour l'AOS.",
+  gap_missing_birth_date:
+    "Date de naissance manquante ou non confirmée\u202f: vérifier la date de naissance sur la couverture du carnet.",
+  gap_no_doses:
+    "Aucune vaccination enregistrée depuis le carnet\u202f: vérifier si des pages manquent ou saisir les doses manuellement.",
+  gap_ignored_rows:
+    "Entrées du carnet ignorées ({n})\u202f: {items} — vérifier sur le carnet original ou les documents antérieurs.",
+  gap_ignored_rows_generic:
+    "Une ou plusieurs entrées du carnet ont été ignorées\u202f: vérifier sur le carnet original.",
+  gap_partial_dates:
+    "Dates vaccinales incomplètes ({n})\u202f: {items} — confirmer le jour et le mois exacts d'après les documents antérieurs.",
+  gap_unmapped_vaccines:
+    "Noms de vaccins non reconnus ({n})\u202f: {items} — vérifier le produit exact sur le carnet.",
+  gap_unverified_notes:
+    "Entrées non vérifiées ou déclarées ({n})\u202f: {items} — confirmer la preuve officielle de vaccination.",
+  gap_unclear_page:
+    "Avertissement sur la qualité ou le cadrage d'une page\u202f: inspecter le carnet papier pour toute ligne masquée ou illisible.",
+  gap_patient_notes:
+    "Notes cliniques enregistrées ({items})\u202f: clarifier les allergies ou remarques avec la personne avant la vaccination.",
   noBookletWarning:
     "Un statut vaccinal inconnu sans carnet nécessite une ordonnance médicale pour l'AOS.",
   triage: "Triage rapide",
@@ -470,6 +578,12 @@ const fr: Dict = {
   blockers: "Avant l'analyse\u202f:",
   b_birth: "saisir une date de naissance valide",
   b_birthConfirm: "confirmer la date de naissance",
+  b_allergies: "corriger les allergies (liste séparée par des virgules)",
+  b_remarks: "corriger les remarques (liste séparée par des virgules)",
+  b_manualRows: "compléter ou supprimer {n} ligne manuelle",
+  b_manualRows_many: "compléter ou supprimer {n} lignes manuelles",
+  b_invalidRows: "corriger ou ignorer {n} ligne illisible/incomplète",
+  b_invalidRows_many: "corriger ou ignorer {n} lignes illisibles/incomplètes",
   b_rows: "confirmer ou ignorer {n} ligne signalée",
   b_rows_many: "confirmer ou ignorer {n} lignes signalées",
   b_canton: "choisir le canton de la pharmacie",
@@ -481,12 +595,21 @@ const fr: Dict = {
   followUps: "Questions qui changent le résultat",
   showPatient: "Montrer à la personne",
   showCalc: "Voir le calcul",
+  calcUnavailable:
+    "Calcul indisponible tant que des informations manquantes ou non confirmées du carnet ou du triage doivent être clarifiées.",
   sources: "Sources officielles",
+  openSource: "Référence",
   nextDue: "Prochaine échéance",
   minAge: "âge min.",
   okpCovered: "Pris en charge par l'assurance de base (AOS)",
+  okpCoveredShort: "AOS 2027 sans ordonnance",
+  okpNotConfirmedShort: "AOS 2027 à vérifier",
   okpFranchise: "sans franchise",
   selfPay: "À charge de la personne",
+  patientReportTitle: "Résumé vaccinal personnel",
+  patientReportSubtitle: "Préparé par votre pharmacie suisse selon le Plan de vaccination suisse officiel.",
+  patientWhere: "Où",
+  patientCoverage: "Assurance",
   dontKnow: "Je ne sais pas — les données ne permettent pas de répondre avec certitude.",
   whereToCheck: "Vérifier ici",
   doctor: "Médecin",
@@ -510,6 +633,7 @@ const it: Dict = {
   today: "Oggi",
   newSession: "Nuova consulenza",
   newSessionConfirm: "Cancellare questa persona? Tutte le immagini e i dati verranno rimossi.",
+  cancel: "Annulla",
   interface: "Interfaccia",
   booklet: "Libretto",
   review: "Verifica",
@@ -555,7 +679,11 @@ const it: Dict = {
   birthDateHint: "gg.mm.aaaa",
   birthDateInvalid: "Inserire una data valida nel formato gg.mm.aaaa",
   allergies: "Allergie",
+  allergiesHint: "es. Penicillina, Lattice",
   remarks: "Osservazioni",
+  remarksHint: "es. Asma, Anticoagulanti",
+  commaListInvalid:
+    "Formato non valido: inserire solo voci separate da virgole (es. Penicillina, Lattice), senza «?» o simboli speciali.",
   privacy: "«Nuova consulenza» cancella le immagini e le informazioni in questo browser.",
   confidence: "Affidabilità",
   vaccinations: "Vaccinazioni",
@@ -575,10 +703,13 @@ const it: Dict = {
   ignore: "Ignora",
   ignored: "Ignorato",
   restore: "Ripristina",
-  illegibleHint: "Illeggibile: conferma o ignora",
+  illegibleHint: "Illeggibile: correggere o ignorare",
   addRow: "Aggiungi dose",
   delete: "Elimina",
   manualSource: "Manuale",
+  newEntry: "Nuova voce",
+  manualDraftHint: "Inserire data e vaccino, oppure eliminare",
+  vaccineHint: "es. Boostrix, FSME-Immun",
   yearOnly: "solo anno",
   monthYear: "solo mese/anno",
   illegible: "illeggibile",
@@ -609,6 +740,24 @@ const it: Dict = {
     "Tutte le vaccinazioni sono state inserite manualmente senza foto del libretto.",
   hist_desc_unknown_no_booklet:
     "Non sono registrate né foto del libretto né dosi precedenti. Uno stato vaccinale sconosciuto senza documentazione richiede una prescrizione medica per l'AOMS.",
+  gap_missing_birth_date:
+    "Data di nascita mancante o non confermata: verificare la data di nascita sulla copertina del libretto.",
+  gap_no_doses:
+    "Nessuna vaccinazione registrata dal libretto: verificare eventuali pagine mancanti o inserire le dosi manualmente.",
+  gap_ignored_rows:
+    "Annotazioni del libretto ignorate ({n}): {items} — verificare sul libretto originale o su documenti precedenti.",
+  gap_ignored_rows_generic:
+    "Una o più annotazioni del libretto sono state ignorate: verificare sul libretto originale.",
+  gap_partial_dates:
+    "Date vaccinali incomplete ({n}): {items} — confermare giorno e mese esatti da documenti precedenti.",
+  gap_unmapped_vaccines:
+    "Nomi di vaccini non riconosciuti ({n}): {items} — verificare il prodotto esatto sul libretto.",
+  gap_unverified_notes:
+    "Annotazioni non verificate o autoriferite ({n}): {items} — confermare la documentazione ufficiale.",
+  gap_unclear_page:
+    "Avviso sulla qualità o sull'inquadratura di una pagina: controllare il libretto cartaceo per eventuali righe nascoste o illeggibili.",
+  gap_patient_notes:
+    "Note cliniche registrate ({items}): chiarire allergie o osservazioni con la persona prima della vaccinazione.",
   noBookletWarning:
     "Uno stato vaccinale sconosciuto senza libretto richiede una prescrizione medica per l'AOMS.",
   triage: "Triage rapido",
@@ -637,6 +786,12 @@ const it: Dict = {
   blockers: "Prima dell'analisi:",
   b_birth: "inserire una data di nascita valida",
   b_birthConfirm: "confermare la data di nascita",
+  b_allergies: "correggere le allergie (elenco separato da virgole)",
+  b_remarks: "correggere le osservazioni (elenco separato da virgole)",
+  b_manualRows: "completare o eliminare {n} riga manuale",
+  b_manualRows_many: "completare o eliminare {n} righe manuali",
+  b_invalidRows: "correggere o ignorare {n} riga illeggibile/incompleta",
+  b_invalidRows_many: "correggere o ignorare {n} righe illeggibili/incomplete",
   b_rows: "confermare o ignorare {n} riga segnalata",
   b_rows_many: "confermare o ignorare {n} righe segnalate",
   b_canton: "scegliere il cantone della farmacia",
@@ -648,12 +803,21 @@ const it: Dict = {
   followUps: "Domande che cambiano il risultato",
   showPatient: "Mostra alla persona",
   showCalc: "Mostra il calcolo",
+  calcUnavailable:
+    "Calcolo non disponibile finché le informazioni mancanti o non confermate del libretto o del triage non sono chiarite.",
   sources: "Fonti ufficiali",
+  openSource: "Riferimento",
   nextDue: "Prossima scadenza",
   minAge: "età min.",
   okpCovered: "Coperto dall'assicurazione di base (AOMS)",
+  okpCoveredShort: "AOMS 2027 senza ricetta",
+  okpNotConfirmedShort: "AOMS 2027 da verificare",
   okpFranchise: "senza franchigia",
   selfPay: "A pagamento",
+  patientReportTitle: "Riepilogo vaccinale personale",
+  patientReportSubtitle: "Preparato dalla Sua farmacia svizzera secondo il Calendario vaccinale svizzero ufficiale.",
+  patientWhere: "Dove",
+  patientCoverage: "Assicurazione",
   dontKnow: "Non lo so — i dati non permettono una risposta sicura.",
   whereToCheck: "Verifica qui",
   doctor: "Medico",

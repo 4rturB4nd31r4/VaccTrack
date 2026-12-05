@@ -241,6 +241,45 @@ describe("native booklet API", () => {
     });
     expect(singleDigitSession.vaccinations_extracted[0]?.date_inferred_from).toBeUndefined();
 
+    // OCR normalizer recognizes booklet labels, Swiss PCV/MenACWY/Zoster, and printed sticker brand + subtitle lines
+    expect(normalizeVaccine("Mencevax ACWY (Reise)").mapped_antigens).toEqual([
+      "MENINGOCOCCAL_A",
+      "MENINGOCOCCAL_C",
+      "MENINGOCOCCAL_W",
+      "MENINGOCOCCAL_Y",
+    ]);
+    expect(normalizeVaccine("Prevenar 20").mapped_antigens).toEqual(["PNEUMOCOCCAL"]);
+    expect(normalizeVaccine("Prevenar® 20").mapped_antigens).toEqual(["PNEUMOCOCCAL"]);
+    expect(normalizeVaccine("Zostavax").mapped_antigens).toEqual(["HERPES_ZOSTER"]);
+    expect(normalizeVaccine("Revaxis® dT-IPV")).toMatchObject({
+      mapped_antigens: ["DIPHTHERIA", "TETANUS", "POLIO"],
+      needs_review: false,
+    });
+    expect(normalizeVaccine("Efluelda® Grippe Hochdosis")).toMatchObject({
+      mapped_antigens: ["INFLUENZA"],
+      needs_review: false,
+    });
+    expect(normalizeVaccine("Shingrix® Zona (Herpès zoster)")).toMatchObject({
+      mapped_antigens: ["HERPES_ZOSTER"],
+      needs_review: false,
+    });
+    expect(normalizeVaccine("Pneumovax® 23 Pneumokokken PPV23")).toMatchObject({
+      mapped_antigens: ["PNEUMOCOCCAL"],
+      needs_review: false,
+    });
+    expect(normalizeVaccine("Vaxigrip Tetra® Grippe 2024/25")).toMatchObject({
+      mapped_antigens: ["INFLUENZA"],
+      needs_review: false,
+    });
+    expect(normalizeVaccine("Bexsero® Méningocoques B")).toMatchObject({
+      mapped_antigens: ["MENINGOCOCCAL_B"],
+      needs_review: false,
+    });
+    expect(normalizeVaccine("Revaxis?")).toMatchObject({
+      mapped_antigens: [],
+      needs_review: true,
+    });
+
     // Evaluating only a single user-selected vaccine returns HTTP 200 with only that vaccine
     sessionWithBirth.vaccinations_extracted[0]!.verified_by_pharmacist = true;
     sessionWithBirth.session_context.requested_vaccines = ["herpes_zoster"];
@@ -248,6 +287,120 @@ describe("native booklet API", () => {
     expect(singleEval.status).toBe(200);
     const singleResult = await singleEval.json() as AnalysisResponse;
     expect(singleResult.vaccines.map((v) => v.id)).toEqual(["herpes_zoster"]);
+  });
+
+  it("auto-selects inferred canton when pharmacy_canton is empty, normalizes tiny postcode regions, and rejects malformed Allergies", async () => {
+    vi.stubEnv("VISION_OCR_API_URL", localVision);
+    vi.stubEnv("VISION_OCR_MODEL", "test-model");
+    vi.stubEnv("VISION_OCR_API_KEY", "");
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json({
+      choices: [{
+        finish_reason: "stop",
+        message: {
+          content: JSON.stringify({
+            image_needs_review: false,
+            patient: {
+              birth_date_raw: "11.06.1948",
+              birth_date_confidence: 0.97,
+              postal_code: "3014",
+              allergies: ["Penicillin?"],
+              remarks: null,
+              needs_review: true,
+              birth_date_region: region,
+              postal_code_region: { x: 0.205, y: 0.50, width: 0.03, height: 0.015 },
+              allergies_region: { x: 0.112, y: 0.62, width: 0.09, height: 0.032 },
+              remarks_region: null,
+            },
+            doses: [
+              {
+                page_section: "DTP",
+                date_raw: "1968",
+                vaccine_raw: "Tetanus",
+                lot_number: null,
+                has_official_stamp: false,
+                notes: "lt. Pat.",
+                confidence: 0.98,
+                needs_review: true,
+                uncertain_fields: ["date"],
+                region,
+              },
+              {
+                page_section: "DTP",
+                date_raw: "16.03.2010",
+                vaccine_raw: "Revaxis® dT-IPV",
+                lot_number: "E0291-1",
+                has_official_stamp: true,
+                notes: null,
+                confidence: 0.99,
+                needs_review: false,
+                uncertain_fields: [],
+                region,
+              },
+            ],
+          }),
+        },
+      }],
+    })));
+    const example = new URL("../../public/booklets/B3_Zbinden_p1-2.jpg", import.meta.url);
+    const bytes = await readFile(example);
+    const form = new FormData();
+    form.append("images", new Blob([new Uint8Array(bytes)], { type: "image/jpeg" }), "B3_Zbinden_p1-2.jpg");
+    form.append("fictional_data_confirmed", "true");
+    form.append("pharmacy_canton", "");
+    form.append("app_language", "de");
+
+    const response = await extract(new Request(origin + "/api/v1/extract", { method: "POST", body: form }));
+    expect(response.status).toBe(200);
+    const session = await response.json() as VaccineSessionPayload;
+    expect(session.patient_extracted.inferred_canton_from_zip).toBe("BE");
+    expect(session.session_context.pharmacy_canton).toBe("BE");
+    expect(session.patient_extracted.inferred_canton_region).toMatchObject({
+      page_index: 0,
+      x: 0.205,
+      y: 0.5,
+    });
+    expect(session.patient_extracted.inferred_canton_region!.width).toBeGreaterThanOrEqual(0.095);
+    expect(session.patient_extracted.inferred_canton_region!.height).toBeGreaterThanOrEqual(0.036);
+    // Collapsed allergies box expands to frame the printed cover box, and empty remarks box is derived below it
+    expect(session.patient_extracted.allergies.source_region!.width).toBeGreaterThanOrEqual(0.36);
+    expect(session.patient_extracted.allergies.source_region!.height).toBeGreaterThanOrEqual(0.095);
+    expect(session.patient_extracted.remarks.source_region).not.toBeNull();
+    expect(session.patient_extracted.remarks.source_region!.y).toBeGreaterThan(
+      session.patient_extracted.allergies.source_region!.y +
+        session.patient_extracted.allergies.source_region!.height,
+    );
+    expect(session.patient_extracted.allergies.read_status).toBe("unverifiable");
+
+    // Clean year-only "1968" stays year_only + needs_review (confirmable, NOT illegible) even if VLM flagged "date"
+    expect(session.vaccinations_extracted[0]).toMatchObject({
+      date_raw: "1968",
+      date_precision: "year_only",
+      date_year: 1968,
+      read_status: "needs_review",
+      needs_review: true,
+    });
+    // High-confidence "Revaxis® dT-IPV" sticker maps cleanly to d, T, IPV and stays verified (not Check)
+    expect(session.vaccinations_extracted[1]).toMatchObject({
+      vaccine_raw: "Revaxis® dT-IPV",
+      mapped_antigens: ["d", "T", "IPV"],
+      read_status: "verified",
+      needs_review: false,
+    });
+
+    // Malformed Allergies ("Penicillin?") must be rejected by /api/v1/evaluate even if rows are verified
+    session.patient_extracted.birth_date.verified_by_pharmacist = true;
+    session.vaccinations_extracted[0]!.verified_by_pharmacist = true;
+    session.vaccinations_extracted[1]!.verified_by_pharmacist = true;
+    const rejected = await evaluate(evaluationRequest(session));
+    expect(rejected.status).toBe(422);
+    expect(await rejected.json()).toEqual({ error: "review_required" });
+
+    // Once fixed to a clean comma-separated list ("Penicillin"), evaluation succeeds
+    session.patient_extracted.allergies.value = "Penicillin";
+    session.patient_extracted.allergies.read_status = "verified";
+    session.patient_extracted.allergies.verified_by_pharmacist = true;
+    const accepted = await evaluate(evaluationRequest(session));
+    expect(accepted.status).toBe(200);
   });
 
   it("flags post-reference dates and returns localizable warnings", async () => {
@@ -433,5 +586,96 @@ describe("native booklet API", () => {
       date_precision: "illegible",
       read_status: "unverifiable",
     });
+  });
+
+  it("rejects uncertain compound OCR labels, joins multi-page allergies with commas, and blocks antigen mismatches on /api/v1/evaluate", async () => {
+    // Uncertain compound labels must never match aliases via token inclusion
+    expect(normalizeVaccine("Boostrix® dTpa?")).toMatchObject({
+      mapped_antigens: [],
+      needs_review: true,
+    });
+    expect(normalizeVaccine("Boostrix® Polio?")).toMatchObject({
+      mapped_antigens: [],
+      needs_review: true,
+    });
+    expect(normalizeVaccine("FSME...")).toMatchObject({
+      mapped_antigens: [],
+      needs_review: true,
+    });
+    expect(normalizeVaccine("[illegible]")).toMatchObject({
+      mapped_antigens: [],
+      needs_review: true,
+    });
+
+    // Multi-page OCR merges Allergies with ", " (valid comma-separated list, never newline-malformed)
+    vi.stubEnv("VISION_OCR_API_URL", localVision);
+    vi.stubEnv("VISION_OCR_MODEL", "test-model");
+    vi.stubEnv("VISION_OCR_API_KEY", "");
+    let pageNo = 0;
+    vi.stubGlobal("fetch", vi.fn(async () => {
+      pageNo += 1;
+      return Response.json({
+        choices: [{
+          finish_reason: "stop",
+          message: {
+            content: JSON.stringify({
+              image_needs_review: false,
+              patient: {
+                birth_date_raw: pageNo === 1 ? "14.03.1992" : null,
+                birth_date_confidence: pageNo === 1 ? 0.98 : null,
+                postal_code: pageNo === 1 ? "8003" : null,
+                allergies: pageNo === 1 ? ["Penicillin"] : ["Latex"],
+                remarks: null,
+                needs_review: false,
+                birth_date_region: region,
+                postal_code_region: region,
+                allergies_region: region,
+              },
+              doses: pageNo === 1
+                ? [{
+                    page_section: "DTP",
+                    date_raw: "22.05.2017",
+                    vaccine_raw: "Boostrix® dTpa",
+                    lot_number: null,
+                    has_official_stamp: true,
+                    notes: null,
+                    confidence: 0.98,
+                    needs_review: false,
+                    uncertain_fields: [],
+                    region,
+                  }]
+                : [],
+            }),
+          },
+        }],
+      });
+    }));
+
+    const res = await extract(await upload(true, true));
+    expect(res.status).toBe(200);
+    const merged = await res.json() as VaccineSessionPayload;
+    expect(merged.patient_extracted.allergies).toMatchObject({
+      value: "Penicillin, Latex",
+      read_status: "needs_review",
+      needs_review: true,
+    });
+    expect(merged.patient_extracted.allergies.confidence).toBeGreaterThan(0);
+
+    // /api/v1/evaluate rejects a mismatched antigen set (Boostrix® dTpa carrying IPV) even when verified_by_pharmacist=true
+    merged.patient_extracted.birth_date.verified_by_pharmacist = true;
+    merged.patient_extracted.allergies.verified_by_pharmacist = true;
+    merged.vaccinations_extracted[0]!.verified_by_pharmacist = true;
+    merged.vaccinations_extracted[0]!.mapped_antigens = ["d", "T", "pa", "IPV"];
+    const badAntigen = await evaluate(evaluationRequest(merged));
+    expect(badAntigen.status).toBe(422);
+    expect(await badAntigen.json()).toEqual({ error: "review_required" });
+
+    // Removing spurious IPV allows evaluation to succeed
+    merged.vaccinations_extracted[0]!.mapped_antigens = ["d", "T", "pa"];
+    vi.stubEnv("OPENAI_API_KEY", "test-evaluation-key");
+    vi.stubEnv("OPENAI_EVALUATION_MODEL", "test-evaluation-model");
+    vi.stubGlobal("fetch", vi.fn(async (_url: unknown, init: RequestInit) => Response.json(responsesFixture(copyFromRequest(init)))));
+    const goodAntigen = await evaluate(evaluationRequest(merged));
+    expect(goodAntigen.status).toBe(200);
   });
 });

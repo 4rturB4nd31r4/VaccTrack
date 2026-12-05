@@ -1,9 +1,24 @@
 import { ageOn, formatSwissDate } from "@/lib/dates";
+import {
+  UNCERTAIN_NOTE_PATTERN,
+  hasUncertainText,
+  isConfirmedExtraRow,
+  isNegativePatientNote,
+  rowHasUncertainNotes,
+} from "@/lib/clinicalNotes";
 import type {
   AssessmentStatus, Lang, PharmacistTriage, TraceStep, TriageBoolField,
   VaccinationEntry, VaccineKey,
 } from "@/types/contract";
 import { say, type Message } from "./rules-copy";
+
+export {
+  UNCERTAIN_NOTE_PATTERN,
+  hasUncertainText,
+  isConfirmedExtraRow,
+  isNegativePatientNote,
+  rowHasUncertainNotes,
+};
 
 const ANTIGENS: Record<VaccineKey, string[]> = {
   influenza: ["INFLUENZA"],
@@ -15,35 +30,6 @@ const ANTIGENS: Record<VaccineKey, string[]> = {
   meningococcal: ["MEN_ACWY", "MEN_B", "MENINGOCOCCAL_A", "MENINGOCOCCAL_B", "MENINGOCOCCAL_C"],
   rsv: ["RSV"],
 };
-
-export const UNCERTAIN_NOTE_PATTERN =
-  /[?…]|\.\.\.|\[(?:illegible|unclear|illisible|unleserlich)\]|(?<![\p{L}\p{N}_])(?:lt\.?\s*pat(?:ient(?:in)?)?|laut\s+pat(?:ient(?:in)?)?|gem[aä]ss\s+pat(?:ient(?:in)?)?|(?:selon|d[’']apr[èe]s)\s+(?:(?:le|la)\s+)?patiente?|rapport[ée]e?|patient[- ]reported|recopi[ée]e?|abgeschrieben|übertragen|check|unreadable|illegible|unclear|smudged|illisible|unleserlich|react(?:ion)?|anaphyla\w*|allerg\w*|contraind\w*|abklär\w*|clarif\w*|prüf\w*|vérif\w*|verif\w*|specialist|follow-?up)(?![\p{L}\p{N}_])/iu;
-
-const NEGATIVE_PATIENT_NOTE =
-  /^(?:keine(?:\s+(?:bekannt(?:e[n]?)?|allergien?|bemerkungen?))?|nein|no(?:\s+(?:known\s+)?(?:allerg(?:y|ies)|remarks?))?|none|nothing|nil|n\/a|na|aucune?(?:\s+(?:allergie|remarque)s?)?|néant|neant|ras|r\.a\.s\.|rien\s+[àa]\s+signaler|nessun[ao]?(?:\s+(?:allergia|osservazione))?|niente|nulla|[-—/0]+)[.!]*$/iu;
-
-export function hasUncertainText(text: string | null | undefined): boolean {
-  return Boolean(text && UNCERTAIN_NOTE_PATTERN.test(text));
-}
-
-export function isNegativePatientNote(text: string | null | undefined): boolean {
-  const trimmed = text?.trim();
-  return Boolean(trimmed && NEGATIVE_PATIENT_NOTE.test(trimmed));
-}
-
-/** True when an unmapped row has been reviewed and confirmed as a readable extra (non-evaluated) vaccine. */
-export function isConfirmedExtraRow(row: VaccinationEntry): boolean {
-  return row.mapped_antigens.length === 0 &&
-    row.verified_by_pharmacist &&
-    row.read_status !== "unverifiable" &&
-    Boolean(row.vaccine_raw.trim()) &&
-    !hasUncertainText(row.vaccine_raw);
-}
-
-/** True when a row's clinical notes still require pharmacist clarification. */
-export function rowHasUncertainNotes(row: VaccinationEntry): boolean {
-  return Boolean(row.notes?.trim()) && (!row.verified_by_pharmacist || hasUncertainText(row.notes));
-}
 
 export function matchesVaccine(row: VaccinationEntry, key: VaccineKey): boolean {
   return row.mapped_antigens.some((antigen) => ANTIGENS[key].includes(antigen));
@@ -105,6 +91,12 @@ function earliest(dates: string[]): string {
   return dates.reduce((a, b) => (a < b ? a : b));
 }
 
+function doseCountLabel(lang: Lang, count: number): string {
+  if (count === 0) return say(lang, "noDosesRecorded");
+  if (count === 1) return say(lang, "doseSingular");
+  return say(lang, "dosePlural", { n: count });
+}
+
 function dateTrace(lang: Lang, steps: [Message, string][]): TraceStep[] {
   return steps.map(([label, detail], index) => ({ step: index + 1, label: say(lang, label), detail }));
 }
@@ -149,7 +141,10 @@ function dt(c: ClinicalInput): ClinicalResult {
     const total = d.length < dRequired ? dRequired : tRequired;
     return result(lang, "catch_up_needed", "incomplete", {
       primaryCatchUp: true,
-      trace: dateTrace(lang, [["series", say(lang, "doseCount", { count, total })]]),
+      trace: dateTrace(lang, [
+        ["patientAge", say(lang, "yearsOld", { n: age })],
+        ["series", say(lang, "doseCount", { count, total })],
+      ]),
     });
   }
   const hasPrimaryIntervals = (dates: string[]) => {
@@ -229,12 +224,23 @@ function fsme(c: ClinicalInput): ClinicalResult {
   const { lang, doses, triage } = c;
   const exposed = triage.lives_or_visits_fsme_risk_area;
   if (exposed === null) return result(lang, "information_missing", "exposure", { ask: ["lives_or_visits_fsme_risk_area"] });
-  if (!exposed) return result(lang, "not_recommended", "noExposure");
+  if (!exposed) {
+    return result(lang, "not_recommended", "noExposure", {
+      trace: dateTrace(lang, [
+        ["patientAge", say(lang, "yearsOld", { n: c.age })],
+        ["indicationRule", say(lang, "noExposure")],
+      ]),
+    });
+  }
   if (triage.is_immunocompromised === true) return result(lang, "information_missing", "treatment", { doctor: true });
   if (c.incompleteHistory) return result(lang, "information_missing", "record");
   const count = doses.length;
   if (count < 3) {
-    const trace = dateTrace(lang, [["series", say(lang, "doseCount", { count, total: 3 })]]);
+    const trace = dateTrace(lang, [
+      ["patientAge", say(lang, "yearsOld", { n: c.age })],
+      ["series", say(lang, "doseCount", { count, total: 3 })],
+      ["indicationRule", say(lang, count ? "formulation" : "firstDose")],
+    ]);
     // The product controls the exact primary-series dates (Impfplan 2026 §3.1a).
     return result(lang, "catch_up_needed", count ? "formulation" : "firstDose", {
       trace, covers: count ? null : undefined, checkProduct: count > 0,
@@ -271,7 +277,12 @@ function seasonal(c: ClinicalInput): ClinicalResult {
     if (triage.is_immunocompromised === null) ask.push("is_immunocompromised");
     if (triage.has_chronic_condition === null) ask.push("has_chronic_condition");
     if (ask.length || c.clinicalRisk) return result(lang, "information_missing", "risk", { ask });
-    return result(lang, "not_recommended", "noIndication");
+    return result(lang, "not_recommended", "noIndication", {
+      trace: dateTrace(lang, [
+        ["patientAge", say(lang, "yearsOld", { n: age })],
+        ["indicationRule", say(lang, "noIndication")],
+      ]),
+    });
   }
   if (c.incompleteHistory) return result(lang, "information_missing", "record");
 
@@ -280,15 +291,34 @@ function seasonal(c: ClinicalInput): ClinicalResult {
   const year = ref < `${refYear}-09-01` ? refYear - 1 : refYear;
   const season = `${year}-10-15`;
   const last = doses.at(-1)?.date_parsed;
-  if (last && last >= season) return result(lang, "up_to_date", "seasonalDocumented");
+  if (last && last >= season) {
+    return result(lang, "up_to_date", "seasonalDocumented", {
+      trace: dateTrace(lang, [
+        ["patientAge", say(lang, "yearsOld", { n: age })],
+        ["seasonWindow", formatSwissDate(season)],
+        ["lastDose", formatSwissDate(last)],
+        ["indicationRule", say(lang, "seasonalDocumented")],
+      ]),
+    });
+  }
   if (last && last >= `${year}-09-01`) return result(lang, "information_missing", "seasonalUnclear");
 
   if (!covid) {
+    const seasonalSteps: [Message, string][] = [
+      ["patientAge", say(lang, "yearsOld", { n: age })],
+      ["seasonWindow", formatSwissDate(season)],
+      last ? ["lastDose", formatSwissDate(last)] : ["documentedDoses", say(lang, "noDosesRecorded")],
+      ["nextDose", formatSwissDate(season)],
+    ];
     if (ref < season) {
-      return result(lang, "up_to_date", "seasonalWait", { next: season }, { date: formatSwissDate(season) });
+      return result(lang, "up_to_date", "seasonalWait", {
+        next: season,
+        trace: dateTrace(lang, seasonalSteps),
+      }, { date: formatSwissDate(season) });
     }
     return result(lang, "booster_due", "seasonalDue", {
       next: season,
+      trace: dateTrace(lang, seasonalSteps),
       covers: age < 65 && triage.is_pregnant !== true && triage.is_immunocompromised !== true ? null : undefined,
     });
   }
@@ -299,10 +329,22 @@ function seasonal(c: ClinicalInput): ClinicalResult {
     return result(lang, "information_missing", "covidInfection", { ask });
   }
   const next = last ? latest([season, addMonths(last, 6)]) : season;
-  return scheduled(c, next, "booster_due", last ? [
-    ["lastDose", formatSwissDate(last)],
-    ["interval", say(lang, "durationMonths", { n: 6 })],
-  ] : []);
+  return scheduled(
+    c,
+    next,
+    "booster_due",
+    last
+      ? [
+          ["patientAge", say(lang, "yearsOld", { n: age })],
+          ["lastDose", formatSwissDate(last)],
+          ["interval", say(lang, "durationMonths", { n: 6 })],
+        ]
+      : [
+          ["patientAge", say(lang, "yearsOld", { n: age })],
+          ["seasonWindow", formatSwissDate(season)],
+          ["documentedDoses", say(lang, "noDosesRecorded")],
+        ],
+  );
 }
 
 function zoster(c: ClinicalInput): ClinicalResult {
@@ -310,7 +352,14 @@ function zoster(c: ClinicalInput): ClinicalResult {
   const immune = triage.is_immunocompromised;
   if (age < 65 && immune === null) return result(lang, "information_missing", "risk", { ask: ["is_immunocompromised"] });
   if (immune === true) return result(lang, "information_missing", "treatment", { doctor: true });
-  if (age < 65) return result(lang, "not_recommended", "noIndication");
+  if (age < 65) {
+    return result(lang, "not_recommended", "noIndication", {
+      trace: dateTrace(lang, [
+        ["patientAge", say(lang, "yearsOld", { n: age })],
+        ["indicationRule", say(lang, "noIndication")],
+      ]),
+    });
+  }
   if (c.incompleteHistory) return result(lang, "information_missing", "record");
 
   const subunit = doses.filter((dose) => /\bshingrix\b/i.test(dose.vaccine_raw));
@@ -319,7 +368,15 @@ function zoster(c: ClinicalInput): ClinicalResult {
   const first = subunit[0];
   if (first) {
     const due = addMonths(first.date_parsed, 2);
-    if (subunit.some((dose) => dose.date_parsed >= due)) return result(lang, "up_to_date", "complete");
+    if (subunit.some((dose) => dose.date_parsed >= due)) {
+      return result(lang, "up_to_date", "complete", {
+        trace: dateTrace(lang, [
+          ["patientAge", say(lang, "yearsOld", { n: age })],
+          ["documentedDoses", say(lang, "doseCount", { count: Math.min(subunit.length, 2), total: 2 })],
+          ["indicationRule", say(lang, "complete")],
+        ]),
+      });
+    }
     if (subunit.length > 1) return result(lang, "unverifiable", "formulation", { checkProduct: true });
     return scheduled(c, due, "catch_up_needed", [
       ["lastDose", formatSwissDate(first.date_parsed)],
@@ -332,15 +389,22 @@ function zoster(c: ClinicalInput): ClinicalResult {
         ["lastDose", formatSwissDate(old.date_parsed)],
         ["interval", say(lang, "durationMonths", { n: 2 })],
       ])
-    : result(lang, "catch_up_needed", "firstDose");
+    : result(lang, "catch_up_needed", "firstDose", {
+        trace: dateTrace(lang, [
+          ["patientAge", say(lang, "yearsOld", { n: age })],
+          ["documentedDoses", say(lang, "noDosesRecorded")],
+          ["indicationRule", say(lang, "firstDose")],
+        ]),
+      });
 }
 
 function pcvValence(raw: string): number | null {
-  if (/\b(prevenar\s*20|apexxnar)\b/i.test(raw)) return 20;
-  if (/\b(prevenar\s*13|prevnar\s*13)\b/i.test(raw)) return 13;
-  if (/\bvaxneuvance\b/i.test(raw)) return 15;
-  if (/\bcapvaxive\b/i.test(raw)) return 21;
-  const valence = /\bpcv[\s-]?(13|15|20|21)\b/i.exec(raw);
+  const clean = raw.replace(/[®™]/gu, "");
+  if (/\b(prevenar\s*20|apexxnar)\b/i.test(clean)) return 20;
+  if (/\b(prevenar\s*13|prevnar\s*13)\b/i.test(clean)) return 13;
+  if (/\bvaxneuvance\b/i.test(clean)) return 15;
+  if (/\bcapvaxive\b/i.test(clean)) return 21;
+  const valence = /\bpcv[\s-]?(13|15|20|21)\b/i.exec(clean);
   return valence ? Number(valence[1]) : null;
 }
 
@@ -352,7 +416,12 @@ function pneumococcal(c: ClinicalInput): ClinicalResult {
     if (triage.has_chronic_condition === null) ask.push("has_chronic_condition");
     if (triage.is_immunocompromised === null) ask.push("is_immunocompromised");
     if (ask.length || c.clinicalRisk) return result(lang, "information_missing", "risk", { ask });
-    return result(lang, "not_recommended", "noIndication");
+    return result(lang, "not_recommended", "noIndication", {
+      trace: dateTrace(lang, [
+        ["patientAge", say(lang, "yearsOld", { n: age })],
+        ["indicationRule", say(lang, "noIndication")],
+      ]),
+    });
   }
   if (c.incompleteHistory) return result(lang, "information_missing", "record");
   const classified = doses.map((dose) => ({
@@ -360,8 +429,17 @@ function pneumococcal(c: ClinicalInput): ClinicalResult {
     valence: pcvValence(dose.vaccine_raw),
     ppv: /\b(?:pneumovax|ppv\s*23|ppsv\s*23)\b/i.test(dose.vaccine_raw),
   }));
-  if (classified.some((dose) => (dose.valence === 20 || dose.valence === 21) && ageOn(c.birth, dose.date) >= 18)) {
-    return result(lang, "up_to_date", "complete");
+  const completedPcv = classified.find(
+    (dose) => (dose.valence === 20 || dose.valence === 21) && ageOn(c.birth, dose.date) >= 18,
+  );
+  if (completedPcv) {
+    return result(lang, "up_to_date", "complete", {
+      trace: dateTrace(lang, [
+        ["patientAge", say(lang, "yearsOld", { n: age })],
+        ["lastDose", formatSwissDate(completedPcv.date)],
+        ["indicationRule", say(lang, "complete")],
+      ]),
+    });
   }
   if (classified.some((dose) => dose.valence === 20 || dose.valence === 21)) {
     return result(lang, "information_missing", "treatment", { doctor: true });
@@ -370,7 +448,15 @@ function pneumococcal(c: ClinicalInput): ClinicalResult {
     return result(lang, "information_missing", "formulation", { checkProduct: true });
   }
   const last = classified.at(-1);
-  if (!last) return result(lang, "catch_up_needed", "firstDose");
+  if (!last) {
+    return result(lang, "catch_up_needed", "firstDose", {
+      trace: dateTrace(lang, [
+        ["patientAge", say(lang, "yearsOld", { n: age })],
+        ["documentedDoses", say(lang, "noDosesRecorded")],
+        ["indicationRule", say(lang, "firstDose")],
+      ]),
+    });
+  }
   const next = addMonths(last.date, 12);
   // D02 §4.8 limits the additional higher-valent PCV indication for prior PCV13/15.
   const lastConjugate = classified.filter((dose) => !dose.ppv).at(-1);
@@ -394,7 +480,12 @@ function meningococcal(c: ClinicalInput): ClinicalResult {
       if (triage.is_immunocompromised === null) ask.push("is_immunocompromised");
       return result(lang, "information_missing", "risk", { ask });
     }
-    return result(lang, "not_recommended", "noIndication");
+    return result(lang, "not_recommended", "noIndication", {
+      trace: dateTrace(lang, [
+        ["patientAge", say(lang, "yearsOld", { n: age })],
+        ["indicationRule", say(lang, "noIndication")],
+      ]),
+    });
   }
   if (c.incompleteHistory) return result(lang, "information_missing", "record");
   // The childhood and adolescent schedules are separate (Impfplan §2.1).
@@ -414,12 +505,26 @@ function meningococcal(c: ClinicalInput): ClinicalResult {
   const firstB = menB[0]?.date_parsed;
   const secondB = firstB ? addMonths(firstB, menBIntervalMonths) : null;
   const completeB = secondB && menB.some((dose) => dose.date_parsed >= secondB);
-  if (acwy && completeB) return result(lang, "up_to_date", "complete");
+  if (acwy && completeB) {
+    return result(lang, "up_to_date", "complete", {
+      trace: dateTrace(lang, [
+        ["patientAge", say(lang, "yearsOld", { n: age })],
+        ["documentedDoses", doseCountLabel(lang, adolescent.length)],
+        ["indicationRule", say(lang, "complete")],
+      ]),
+    });
+  }
   if (acwy && secondB) return scheduled(c, secondB, "catch_up_needed", [
     ["lastDose", formatSwissDate(firstB)],
     ["interval", say(lang, "durationMonths", { n: menBIntervalMonths })],
   ]);
-  return result(lang, "catch_up_needed", "incomplete");
+  return result(lang, "catch_up_needed", "incomplete", {
+    trace: dateTrace(lang, [
+      ["patientAge", say(lang, "yearsOld", { n: age })],
+      ["documentedDoses", doseCountLabel(lang, adolescent.length)],
+      ["indicationRule", say(lang, "incomplete")],
+    ]),
+  });
 }
 
 function rsv(c: ClinicalInput): ClinicalResult {
@@ -433,11 +538,32 @@ function rsv(c: ClinicalInput): ClinicalResult {
     if (ask.length || c.clinicalRisk || triage.is_immunocompromised === true) {
       return result(lang, "information_missing", "risk", { ask });
     }
-    return result(lang, "not_recommended", "noIndication");
+    return result(lang, "not_recommended", "noIndication", {
+      trace: dateTrace(lang, [
+        ["patientAge", say(lang, "yearsOld", { n: age })],
+        ["indicationRule", say(lang, "noIndication")],
+      ]),
+    });
   }
-  if (doses.length) return result(lang, "up_to_date", "complete", { covers: false });
+  if (doses.length) {
+    return result(lang, "up_to_date", "complete", {
+      covers: false,
+      trace: dateTrace(lang, [
+        ["patientAge", say(lang, "yearsOld", { n: age })],
+        ["lastDose", formatSwissDate(doses.at(-1)!.date_parsed)],
+        ["indicationRule", say(lang, "complete")],
+      ]),
+    });
+  }
   if (c.incompleteHistory) return result(lang, "information_missing", "record");
-  return result(lang, "catch_up_needed", "firstDose", { covers: false });
+  return result(lang, "catch_up_needed", "firstDose", {
+    covers: false,
+    trace: dateTrace(lang, [
+      ["patientAge", say(lang, "yearsOld", { n: age })],
+      ["documentedDoses", say(lang, "noDosesRecorded")],
+      ["indicationRule", say(lang, "firstDose")],
+    ]),
+  });
 }
 
 const assessments: Record<VaccineKey, (c: ClinicalInput) => ClinicalResult> = {

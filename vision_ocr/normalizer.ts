@@ -171,6 +171,8 @@ const antigensByAlias = new Map(
   ),
 );
 
+const UNCERTAIN_VACCINE = /[?…]|\.\.\.|\[(?:illegible|unclear|illisible|unleserlich)\]/i;
+
 function containsAlias(label: string, alias: string): boolean {
   return label === alias || ` ${label} `.includes(` ${alias} `);
 }
@@ -200,6 +202,15 @@ export function normalizeVaccine(vaccineRaw: string | null): VaccineNormalizatio
       mapped_antigens: [],
       needs_review: true,
       warning: "Nome da vacina ausente ou ilegível.",
+    };
+  }
+
+  if (UNCERTAIN_VACCINE.test(vaccineRaw)) {
+    return {
+      vaccine_raw: vaccineRaw,
+      mapped_antigens: [],
+      needs_review: true,
+      warning: "Nome da vacina desconhecido ou ambíguo.",
     };
   }
 
