@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { extractText } from "../../../firstValidation";
-import { startOCR } from "../../../startOCR";
+import {extractBookletFromBuffer as startOCR } from "../../../vision_ocr/extractor";
 import { runConsultation } from "../../../consultation";
 
 export const runtime = "nodejs";
