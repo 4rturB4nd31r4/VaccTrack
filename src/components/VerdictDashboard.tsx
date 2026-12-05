@@ -15,7 +15,6 @@ import {
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion";
 import { Button } from "@/components/ui/button";
 import { useSession } from "@/state/useSessionStore";
-import { formatSwissDate } from "@/lib/dates";
 import { analysisStatusLabel, analysisText } from "@/lib/analysis-copy";
 import { usingMock } from "@/lib/api";
 import { inferHistoryStatus } from "@/lib/review";
@@ -56,6 +55,12 @@ function Card({ vaccine }: { vaccine: AnalysisVaccine }) {
         (row) => !row.ignored && row.id === activeId && matchesVaccineEntry(row, key),
       ),
   );
+  const statusTone = vaccine.status === "action_needed"
+    ? "bg-warning-soft text-warning"
+    : vaccine.status === "unknown" ? "bg-muted text-muted-foreground" : "bg-success-soft text-success";
+  const permissionTone = vaccine.pharmacy_permission.status === "allowed"
+    ? "text-success" : vaccine.pharmacy_permission.status === "follow_up_only"
+      ? "text-warning" : "text-destructive";
   return (
     <article
       id={`verdict-${vaccine.id}`}
@@ -67,25 +72,24 @@ function Card({ vaccine }: { vaccine: AnalysisVaccine }) {
         linked && "border-info bg-info-soft/40 ring-2 ring-info/30",
       )}
     >
-      <h3 className="font-semibold leading-tight">{vaccine.name}</h3>
-      <p className="mt-3 text-xs font-semibold uppercase text-muted-foreground">{analysisText(lang, "clinical")}</p>
-      <p className={cn("mt-1 text-sm font-semibold", vaccine.status === "info_missing" ? "text-warning" : "text-foreground")}>
-        {analysisStatusLabel(lang, vaccine.status)}
-      </p>
-      <p className="mt-2 whitespace-pre-line break-words text-sm">{vaccine.action_summary}</p>
+      <div className="flex items-start justify-between gap-3">
+        <h3 className="min-w-0 flex-1 font-semibold leading-tight">{vaccine.name}</h3>
+        <span className={cn("shrink-0 whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-semibold", statusTone)}>{analysisStatusLabel(lang, vaccine.status)}</span>
+      </div>
+      <div className="mt-3 min-h-14 text-sm">
+        <p className="max-w-full whitespace-normal break-words font-medium">{vaccine.decision.headline}</p>
+        <p className="mt-1 text-xs font-semibold">{t.nextDue}: <span className="font-mono">{vaccine.decision.next_due_label}</span></p>
+        {vaccine.decision.code === "unknown_missing_data" && vaccine.decision.booklet_check_hint &&
+          <p className="mt-1 text-xs text-muted-foreground">{vaccine.decision.booklet_check_hint}</p>}
+      </div>
       <div className="mt-3 rounded-md bg-muted p-2.5">
         <p className="text-xs font-semibold uppercase text-muted-foreground">{analysisText(lang, "permission")}</p>
-        <p className="mt-1 flex items-center gap-1.5 text-sm font-medium">
+        <p className={cn("mt-1 flex items-center gap-1.5 text-sm font-medium", permissionTone)}>
           {medical ? <Stethoscope className="size-4 shrink-0" /> : <BookOpenCheck className="size-4 shrink-0" />}
           {vaccine.pharmacy_permission.label}
         </p>
         <p className="mt-1 text-xs">{vaccine.pharmacy_permission.reason}</p>
       </div>
-      <p className="mt-3 text-sm">
-        <span className="font-semibold">{t.nextDue}: </span>
-        {vaccine.next_dose_date === "Immediate" ? analysisText(lang, "immediate") :
-          vaccine.next_dose_date ? <span className="font-mono">{formatSwissDate(vaccine.next_dose_date)}</span> : analysisText(lang, "noDate")}
-      </p>
       <p className="mt-2 text-xs">{vaccine.insurance_okp_2027.text}</p>
       <Accordion type="multiple" className="mt-auto pt-2">
         {vaccine.calculation.available && (
@@ -103,7 +107,7 @@ function Card({ vaccine }: { vaccine: AnalysisVaccine }) {
               <li key={index} className="rounded border-l-2 border-ink bg-muted p-2">
                 <p className="font-medium">{source.document}</p>
                 <p className="text-muted-foreground">{source.version_date}</p>
-                <p className="mt-1 max-h-64 overflow-auto whitespace-pre-wrap break-words">{source.passage}</p>
+                <p className="mt-1 max-h-64 max-w-full overflow-auto whitespace-pre-wrap break-all">{source.passage}</p>
               </li>
             ))}
           </ul></AccordionContent>
@@ -189,7 +193,7 @@ export function VerdictDashboard() {
         {patient.red_flag_reasons.map((reason) => <li key={reason}>{reason}</li>)}
       </ul>}
       <div className="grid gap-3 md:grid-cols-2 2xl:grid-cols-3">
-        {evaluation.vaccines.map((vaccine) => <Card key={vaccine.id} vaccine={vaccine} />)}
+        {[...evaluation.vaccines].sort((a, b) => ({ action_needed: 0, unknown: 1, ok: 2, up_to_date: 2, booster_due: 0, catch_up_needed: 0, info_missing: 1 }[a.status] - { action_needed: 0, unknown: 1, ok: 2, up_to_date: 2, booster_due: 0, catch_up_needed: 0, info_missing: 1 }[b.status])).map((vaccine) => <Card key={vaccine.id} vaccine={vaccine} />)}
       </div>
     </section>
   );

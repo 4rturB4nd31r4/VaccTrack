@@ -47,7 +47,10 @@ export function PatientExplainer() {
         <ul className="mt-6 space-y-3">
           {evaluation.vaccines.map((vaccine) => (
             <li key={vaccine.id} className="rounded-xl border p-4">
-              <h2 className="text-xl font-semibold">{vaccine.name}</h2>
+              <div className="flex items-start justify-between gap-3">
+                <h2 className="text-xl font-semibold">{vaccine.name}</h2>
+                <span className="text-sm font-semibold">{analysisText(lang, vaccine.status)}</span>
+              </div>
               <p className="mt-2 whitespace-pre-line break-words text-lg">{vaccine.patient_explainer}</p>
             </li>
           ))}

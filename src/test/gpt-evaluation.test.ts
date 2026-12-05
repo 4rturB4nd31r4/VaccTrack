@@ -27,8 +27,11 @@ describe("deterministic decisions and strictly editorial OpenAI integration", ()
     expect(analysisResponseSchema.safeParse(body).success).toBe(true);
     expect(Object.keys(body).sort()).toEqual(["language", "patient_summary", "vaccines"]);
     expect(body.vaccines.map((vaccine) => vaccine.id)).toEqual(["influenza", "covid19", "fsme", "herpes_zoster", "dtp", "pneumococcal", "meningococcal", "rsv"]);
-    expect(body.vaccines.find((vaccine) => vaccine.id === "dtp")).toMatchObject({ status: "up_to_date", next_dose_date: "2037-11-29" });
-    expect(body.vaccines[0]?.action_summary).toMatch(/^Next step:/);
+    expect(body.vaccines.find((vaccine) => vaccine.id === "dtp")).toMatchObject({
+      status: "ok",
+      decision: { code: "scheduled_future", next_due_date: "2037-11-29" },
+    });
+    expect(body.vaccines[0]?.decision.headline).toMatch(/^Next step:/);
     expect(fetcher).toHaveBeenCalledTimes(1);
     const [url, init] = fetcher.mock.calls[0]!;
     expect(String(url)).toBe("https://api.openai.com/v1/responses");
@@ -38,12 +41,18 @@ describe("deterministic decisions and strictly editorial OpenAI integration", ()
     const input = JSON.parse(sent.input[0].content);
     expect(Object.keys(input)).toEqual(["language", "approved_wordings"]);
     expect(JSON.stringify(input)).not.toMatch(/patient_session|vaccinations_extracted|pharmacist_triage|source_region|1959-10-01/);
-    expect(JSON.stringify(sent.text.format.schema)).not.toMatch(/next_dose_date|pharmacy_permission|covered_without_rx|sources/);
+    expect(JSON.stringify(sent.text.format.schema)).not.toMatch(/next_due_date|pharmacy_permission|covered_without_rx|sources/);
     const calculated = computeAnalysis(session);
     body.vaccines.forEach((vaccine, index) => {
-      const { action_summary: _action, calculation, patient_explainer: _patient, ...facts } = vaccine;
-      const { action_summary: _a, calculation: originalCalculation, patient_explainer: _p, ...original } = calculated.vaccines[index]!;
+      const { decision: { headline: _headline, ...decision }, calculation, patient_explainer: _patient, ...facts } = vaccine;
+      const {
+        decision: { headline: _originalHeadline, ...originalDecision },
+        calculation: originalCalculation,
+        patient_explainer: _p,
+        ...original
+      } = calculated.vaccines[index]!;
       expect(facts).toEqual(original);
+      expect(decision).toEqual(originalDecision);
       expect(calculation.available).toBe(originalCalculation.available);
     });
   });
@@ -57,9 +66,11 @@ describe("deterministic decisions and strictly editorial OpenAI integration", ()
     const response = await POST(request(session));
     const body = await response.json() as AnalysisResponse;
     expect(response.status).toBe(200);
-    for (const vaccine of body.vaccines) {
-      expect(vaccine.status).toBe("info_missing"); expect(vaccine.next_dose_date).toBeNull();
-      expect(vaccine.action_summary).toContain(language === "de" ? "Ich weiß es nicht." : "Je ne sais pas.");
+    for (const id of ["dtp", "fsme"]) {
+      const vaccine = body.vaccines.find((entry) => entry.id === id)!;
+      expect(vaccine.status).toBe("unknown");
+      expect(vaccine.decision.next_due_date).toBeNull();
+      expect(vaccine.decision.headline).toContain(language === "de" ? "Ich weiß es nicht." : "Je ne sais pas.");
       expect(vaccine.pharmacy_permission.status).toBe("doctor_needed");
     }
   });
@@ -70,7 +81,7 @@ describe("deterministic decisions and strictly editorial OpenAI integration", ()
     expect((await POST(request(session))).status).toBe(422); expect(fetcher).not.toHaveBeenCalled();
   });
 
-  it.each(["status", "next_dose_date", "pharmacy_permission", "sources"])("does not accept model-owned %s", (field) => {
+  it.each(["status", "decision", "pharmacy_permission", "sources"])("does not accept model-owned %s", (field) => {
     const analysis = computeAnalysis(reviewedSession()); const output = editorialFixture(analysis);
     Object.assign(output.vaccines[0]!, { [field]: "invented" });
     expect(applyEditorialCopy(analysis, output)).toBeNull();

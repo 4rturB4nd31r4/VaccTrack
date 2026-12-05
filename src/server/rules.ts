@@ -155,12 +155,16 @@ export function evaluateSession(
     ).values()];
     const unconfirmed = birth !== null && rows.some((row) =>
       (matchesVaccine(row, key) && !confirmedDose(row, birth, ref)) || row.mapped_antigens.length === 0);
+    // A selected/full booklet with no recorded FSME doses is still a valid negative
+    // history for the age/risk rule; DTP remains history-dependent.
+    const vaccineHistoryIncomplete = incompleteHistory &&
+      !(key === "fsme" && payload.booklet_pages.length > 0 && rows.length === 0);
 
     let clinical: ClinicalResult;
     if (birth === null || age === null) clinical = result(lang, "information_missing", "birth");
     else if (age < PHARMACY_MIN_AGE) clinical = result(lang, "information_missing", "under16");
     else if (unconfirmed) clinical = result(lang, "unverifiable", "unreadable");
-    else clinical = assessClinical({ key, age, birth, ref, lang, triage, doses, incompleteHistory, clinicalRisk });
+    else clinical = assessClinical({ key, age, birth, ref, lang, triage, doses, incompleteHistory: vaccineHistoryIncomplete, clinicalRisk });
 
     const decision = assessPermission(canton, key, rule, age, triage, clinical, doses.length, historyStatus, incompleteHistory);
     const { permission, ask: safetyQuestions = [], message } = decision;

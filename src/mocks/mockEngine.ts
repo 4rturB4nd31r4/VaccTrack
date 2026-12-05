@@ -626,10 +626,10 @@ export function mockAnalysis(p: VaccineSessionPayload): AnalysisResponse {
     vaccines: res.vaccine_assessments.map((a) => {
       const status: AnalysisStatus =
         a.abstained || a.status === "information_missing" || a.status === "unverifiable"
-          ? "info_missing"
+          ? "unknown"
           : a.status === "not_recommended"
-            ? "up_to_date"
-            : a.status;
+            ? "ok"
+            : a.status === "up_to_date" ? "ok" : "action_needed";
       const perm: AnalysisPermission =
         a.pharmacy_permission === "allowed_no_prescription"
           ? "allowed"
@@ -639,17 +639,17 @@ export function mockAnalysis(p: VaccineSessionPayload): AnalysisResponse {
               ? "not_allowed"
               : "doctor_needed";
       const nextDate =
-        status === "info_missing"
+        status === "unknown"
           ? null
           : a.next_due_date && a.next_due_date <= res.reference_date
             ? "Immediate"
             : a.next_due_date;
       const steps =
-        status === "info_missing"
+        status === "unknown"
           ? []
           : a.calculation_trace.map((step) => `${step.label}: ${step.detail}`);
       const coveredWithoutRx =
-        status !== "info_missing" && perm === "allowed" && a.okp_reimbursed === true;
+        status !== "unknown" && perm === "allowed" && a.okp_reimbursed === true;
       const reason =
         [a.doctor_reason, a.combo_restriction, a.cantonal_conflict_note].filter(Boolean).join(" ") ||
         analysisPermissionLabel(lang, perm);
@@ -657,8 +657,14 @@ export function mockAnalysis(p: VaccineSessionPayload): AnalysisResponse {
         id: analysisId(a.vaccine_key),
         name: VACCINE_NAMES[a.vaccine_key][lang],
         status,
-        action_summary: a.summary_reason,
-        next_dose_date: nextDate,
+        decision: {
+          code: status === "unknown" ? "unknown_missing_data" : nextDate === "Immediate" ? "due_now" :
+            nextDate ? "scheduled_future" : a.status === "not_recommended" ? "not_indicated" : "completed_no_booster",
+          headline: a.summary_reason,
+          next_due_date: nextDate === "Immediate" ? null : nextDate,
+          next_due_label: status === "unknown" ? "To be confirmed" : nextDate === "Immediate" ? "Immediate" : nextDate ?? "None",
+          booklet_check_hint: status === "unknown" ? a.where_to_check : null,
+        },
         pharmacy_permission: {
           status: perm,
           label: analysisPermissionLabel(lang, perm),

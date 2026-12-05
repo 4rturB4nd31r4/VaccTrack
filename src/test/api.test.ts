@@ -138,12 +138,15 @@ describe("native booklet API", () => {
       expect.arrayContaining(["influenza", "covid19", "fsme", "herpes_zoster", "dtp", "pneumococcal"]),
     );
     expect(result.language).toBe("fr");
-    expect(result.patient_summary.has_red_flags).toBe(true);
+    expect(result.patient_summary.has_red_flags).toBe(false);
     expect(result.vaccines.every((vaccine) => vaccine.patient_explainer.length > 0)).toBe(true);
     expect(provider).toHaveBeenCalledTimes(2);
     expect(evaluationProvider).toHaveBeenCalledTimes(1);
     expect(String(evaluationProvider.mock.calls[0]?.[0])).toBe("https://api.openai.com/v1/responses");
-    expect(result.vaccines.every(({ next_dose_date }) => next_dose_date === null)).toBe(true);
+    expect(result.vaccines.find(({ id }) => id === "fsme")).toMatchObject({
+      status: "unknown",
+      decision: { code: "unknown_missing_data", next_due_date: null },
+    });
   });
 
   it("requires fictional data consent before contacting local vision", async () => {

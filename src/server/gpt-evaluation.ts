@@ -20,7 +20,7 @@ export function editorialChoices(analysis: AnalysisResponse) {
   const lang = analysis.language;
   return analysis.vaccines.map((vaccine) => ({
     id: vaccine.id,
-    action_summary: [vaccine.action_summary, `${analysisText(lang, "actionLead")} ${vaccine.action_summary}`],
+    action_summary: [vaccine.decision.headline, `${analysisText(lang, "actionLead")} ${vaccine.decision.headline}`],
     calculation_steps: vaccine.calculation.steps.map((step) => [step, `${analysisText(lang, "calculationLead")} ${step}`]),
     patient_explainer: [vaccine.patient_explainer, `${analysisText(lang, "patientLead")} ${vaccine.patient_explainer}`],
   }));
@@ -43,7 +43,7 @@ export function applyEditorialCopy(analysis: AnalysisResponse, input: unknown): 
     ...analysis,
     vaccines: analysis.vaccines.map((vaccine) => {
       const text = model.vaccines.find((entry) => entry.id === vaccine.id)!;
-      return { ...vaccine, action_summary: text.action_summary, patient_explainer: text.patient_explainer,
+      return { ...vaccine, decision: { ...vaccine.decision, headline: text.action_summary }, patient_explainer: text.patient_explainer,
         calculation: { ...vaccine.calculation, steps: text.calculation.steps } };
     }),
   };

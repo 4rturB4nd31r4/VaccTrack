@@ -7,9 +7,14 @@ export const analysisResponseSchema = z.strictObject({
   vaccines: z.array(z.strictObject({
     id: z.enum(["influenza", "covid19", "fsme", "herpes_zoster", "dtp", "pneumococcal", "meningococcal", "rsv"]),
     name: z.string(),
-    status: z.enum(["up_to_date", "booster_due", "catch_up_needed", "info_missing"]),
-    action_summary: z.string(),
-    next_dose_date: z.union([z.iso.date(), z.literal("Immediate"), z.null()]),
+    status: z.enum(["ok", "action_needed", "unknown"]),
+    decision: z.strictObject({
+      code: z.enum(["due_now", "scheduled_future", "completed_no_booster", "not_indicated", "unknown_missing_data"]),
+      headline: z.string(),
+      next_due_date: z.union([z.iso.date(), z.null()]),
+      next_due_label: z.string(),
+      booklet_check_hint: z.union([z.string(), z.null()]),
+    }),
     pharmacy_permission: z.strictObject({ status: z.enum(["allowed", "follow_up_only", "not_allowed", "doctor_needed"]), label: z.string(), reason: z.string() }),
     insurance_okp_2027: z.strictObject({ covered_without_rx: z.boolean(), text: z.string() }),
     calculation: z.strictObject({ available: z.boolean(), steps: z.array(z.string()) }),

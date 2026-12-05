@@ -135,7 +135,7 @@ function dt(c: ClinicalInput): ClinicalResult {
   const lastT = t.at(-1)!;
   const interval = (dose: string) => {
     const doseAge = ageOn(birth, dose);
-    // Impfplan 2026 §§1.4–1.5: age at administration sets the interval to the next dose.
+    // Impfplan 2026 §§1.4–1.5: age at administration determines the interval.
     return doseAge < 25 || doseAge >= 65 || triage.is_immunocompromised === true ? 10 : 20;
   };
   const nextDt = addMonths(lastDt, interval(lastDt) * 12);

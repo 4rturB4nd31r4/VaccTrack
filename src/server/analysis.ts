@@ -71,19 +71,21 @@ function redFlags(session: VaccineSessionPayload, age: number | null, minimumAge
   if (triage.has_acute_severe_illness === true) flags.push(analysisText(lang, "illness"));
   if (triage.is_post_exposure === true) flags.push(analysisText(lang, "exposure"));
   if (age !== null && age < minimumAge) flags.push(analysisText(lang, "age"));
-  if (isHistoryIncomplete(session)) flags.push(analysisText(lang, "history"));
   return flags;
 }
 
 function unknownAction(lang: Lang, reason: string, location: string): string {
-  return `${analysisText(lang, "unknown")} ${reason} ${analysisText(lang, "check")} ${location}.`;
+  return `${analysisText(lang, "unknownLabel")} ${reason} ${analysisText(lang, "check")} ${location}.`;
 }
 
 /** All medical/legal/coverage decisions and dates are completed before calling any LLM. */
 export function computeAnalysis(session: VaccineSessionPayload): AnalysisResponse {
   const lang = session.session_context.app_language;
   const requested = analysisVaccines(session);
-  const input = { ...session, session_context: { ...session.session_context, requested_vaccines: requested } };
+  const input: VaccineSessionPayload = {
+    ...session,
+    session_context: { ...session.session_context, requested_vaccines: requested },
+  };
   const birth = session.patient_extracted.birth_date.value;
   const age = birth === null ? null : ageOn(birth, session.session_context.reference_date);
   let evidence: EvaluationEvidence | undefined;
@@ -92,15 +94,16 @@ export function computeAnalysis(session: VaccineSessionPayload): AnalysisRespons
     if (evidence.provenance.files.some((file) => APPROVED_RULE_SOURCES[file.file] !== file.sha256)) evidence = undefined;
   } catch { /* Missing or unreviewed rules produce info_missing, never a guessed answer. */ }
 
-  const flags = redFlags(session, age);
+  const flags = redFlags(input, age);
   if (evidence && age !== null && evidence.cantonal_rules.some((rule) => rule.min_age !== null && age < rule.min_age) &&
       !flags.includes(analysisText(lang, "age"))) flags.push(analysisText(lang, "age"));
   const summary = { age, canton: session.session_context.pharmacy_canton, has_red_flags: flags.length > 0, red_flag_reasons: flags };
   if (!evidence) {
     const action = unknownAction(lang, analysisText(lang, "missing"), "GSK_Data_Pack/01_Official_documents, 02_Cantonal_table.xlsx, 04_Sources_metadata.xlsx");
     return { language: lang, patient_summary: summary, vaccines: requested.map((key) => ({
-      id: analysisId(key), name: VACCINE_NAMES[key][lang], status: "info_missing", action_summary: action,
-      next_dose_date: null,
+      id: analysisId(key), name: VACCINE_NAMES[key][lang], status: "unknown" as const,
+      decision: { code: "unknown_missing_data" as const, headline: action, next_due_date: null,
+        next_due_label: "To be confirmed", booklet_check_hint: action },
       pharmacy_permission: { status: "doctor_needed", label: analysisPermissionLabel(lang, "doctor_needed"), reason: action },
       insurance_okp_2027: { covered_without_rx: false, text: analysisText(lang, "noRxUnknown") },
       calculation: { available: false, steps: [] }, sources: [], patient_explainer: action,
@@ -116,7 +119,9 @@ export function computeAnalysis(session: VaccineSessionPayload): AnalysisRespons
   const calculated = evaluateSession(input, workbookRules);
   const triage = input.pharmacist_triage;
   const historyMissing = isHistoryIncomplete(input);
-  const notesPresent = [input.patient_extracted.allergies, input.patient_extracted.remarks].some((field) => !!field.value?.trim());
+  const patientNoteUncertain = [input.patient_extracted.allergies, input.patient_extracted.remarks].some((field) =>
+    field.read_status === "unverifiable" || Boolean(field.value?.trim()),
+  );
   const vaccines = calculated.vaccine_assessments.map((assessment): AnalysisVaccine => {
     const key = assessment.vaccine_key;
     const rule = evidence!.cantonal_rules.find((entry) => entry.vaccine_key === key);
@@ -126,16 +131,20 @@ export function computeAnalysis(session: VaccineSessionPayload): AnalysisRespons
     let missingSource = false;
     try { sources = sourcesFor(assessment.citations, evidence!, key); } catch { missingSource = true; }
     const related = input.vaccinations_extracted.filter((row) => matchesVaccine(row, key) || row.mapped_antigens.length === 0);
+    const noteUncertain = patientNoteUncertain || related.some((row) => Boolean(row.notes?.trim()));
     const uncertainDose = related.some((row) => !row.date_parsed || row.date_precision !== "full" ||
       (birth !== null && row.date_parsed < birth) || row.date_parsed > input.session_context.reference_date);
-    const freeText = notesPresent || related.some((row) => !!row.notes?.trim());
     const conflictingTriage = triage.has_chronic_condition === false && triage.risk_conditions.length > 0;
     const belowAge = age !== null && age < Math.max(16, rule?.min_age ?? 16);
-    const forcedDoctor = triage.is_pregnant === true || triage.is_immunocompromised === true || belowAge || historyMissing;
-    const uncertain = historyMissing || age === null || uncertainDose || freeText || conflictingTriage ||
-      missingSource || !workbookRules[key] || assessment.abstained || !!assessment.cantonal_conflict_note ||
+    const historyDependent = key === "dt_dtpa" || key === "fsme";
+    const forcedDoctor = triage.is_pregnant === true || triage.is_immunocompromised === true || belowAge;
+    const fullBookletNoFsmeDoses = key === "fsme" && input.booklet_pages.length > 0 && related.length === 0;
+    const uncertain = (historyDependent && historyMissing && !fullBookletNoFsmeDoses) || age === null || uncertainDose || noteUncertain || conflictingTriage ||
+      missingSource || !workbookRules[key] || assessment.abstained ||
       ["information_missing", "unverifiable"].includes(assessment.status);
-    const status = uncertain ? "info_missing" : assessment.status === "not_recommended" ? "up_to_date" : assessment.status as AnalysisVaccine["status"];
+    const dueNow = assessment.status === "catch_up_needed" ||
+      Boolean(assessment.next_due_date && assessment.next_due_date <= input.session_context.reference_date);
+    const status: AnalysisVaccine["status"] = uncertain ? "unknown" : dueNow ? "action_needed" : "ok";
 
     let permission: AnalysisPermission;
     if (forcedDoctor) permission = "doctor_needed";
@@ -148,19 +157,25 @@ export function computeAnalysis(session: VaccineSessionPayload): AnalysisRespons
       forcedDoctor ? [...particularFlags, analysisText(lang, "doctor")].join(" ") : assessment.doctor_reason,
       assessment.combo_restriction, assessment.cantonal_conflict_note,
     ].filter(Boolean).join(" ") || `${analysisPermissionLabel(lang, permission)}. ${rule?.source ?? "02_Cantonal_table.xlsx"}.`;
-    const missingReason = freeText ? analysisText(lang, "notes") : historyMissing ? analysisText(lang, "history") :
+    const missingReason = noteUncertain ? analysisText(lang, "notes") : historyMissing ? analysisText(lang, "history") :
       assessment.cantonal_conflict_note ?? (uncertainDose ? say(lang, "unreadable") : assessment.summary_reason);
     let action = uncertain ? unknownAction(lang, missingReason, check) : assessment.summary_reason;
     let next: string | null = uncertain ? null : assessment.next_due_date;
     if (next && next <= input.session_context.reference_date) next = "Immediate";
     if (!uncertain && !next && assessment.summary_reason === say(lang, "firstDose")) next = "Immediate";
     if (next === "Immediate") action += ` ${analysisText(lang, "immediate")}`;
-    else if (!next && status !== "up_to_date") action += ` ${analysisText(lang, "noDate")}`;
+    else if (!next && status !== "ok") action += ` ${analysisText(lang, "noDate")}`;
     const withoutRx = !uncertain && !forcedDoctor && permission === "allowed" &&
       assessment.pharmacy_permission === "allowed_no_prescription" && assessment.okp_reimbursed === true;
     const steps = uncertain ? [] : assessment.calculation_trace.map((step) => `${step.label}: ${step.detail}`);
+    const decisionCode = uncertain ? "unknown_missing_data" : next === "Immediate" ? "due_now" :
+      next ? "scheduled_future" : assessment.status === "not_recommended" ? "not_indicated" : "completed_no_booster";
+    const nextDueDate = decisionCode === "scheduled_future" ? next : null;
+    const nextDueLabel = decisionCode === "due_now" ? "Immediate" : decisionCode === "unknown_missing_data" ? "To be confirmed" : nextDueDate ?? "None";
     return {
-      id: analysisId(key), name: VACCINE_NAMES[key][lang], status, action_summary: action, next_dose_date: next,
+      id: analysisId(key), name: VACCINE_NAMES[key][lang], status,
+      decision: { code: decisionCode, headline: action, next_due_date: nextDueDate, next_due_label: nextDueLabel,
+        booklet_check_hint: uncertain ? check : null },
       pharmacy_permission: { status: permission, label: analysisPermissionLabel(lang, permission), reason },
       insurance_okp_2027: { covered_without_rx: withoutRx, text: `${analysisText(lang, withoutRx ? "noRx" : "noRxUnknown")} ${assessment.okp_note ?? ""}`.trim() },
       calculation: { available: steps.length > 0, steps }, sources,

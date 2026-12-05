@@ -2,7 +2,7 @@ import type { AnalysisPermission, AnalysisStatus } from "@/types/analysis";
 import type { Lang } from "@/types/contract";
 
 const copy = {
-  unknown: ["Ich weiß es nicht.", "Je ne sais pas.", "I don't know.", "Non lo so."],
+  unknownLabel: ["Ich weiß es nicht.", "Je ne sais pas.", "I don't know.", "Non lo so."],
   check: ["Prüfen Sie", "Vérifiez", "Check", "Verificare"],
   missing: ["Die Angaben, die anwendbare Regel oder deren Quelle müssen bestätigt werden.", "Les données, la règle applicable ou sa source doivent être confirmées.", "The information, applicable rule or source needs confirmation.", "Occorre confermare i dati, la regola applicabile o la sua fonte."],
   notes: ["Allergien oder zusätzliche Bemerkungen müssen mit der Apotheke abgeklärt werden.", "Les allergies ou remarques complémentaires doivent être clarifiées avec la pharmacie.", "Clarify the allergies or additional notes with the pharmacist.", "Chiarire le allergie o le osservazioni aggiuntive con il farmacista."],
@@ -22,10 +22,13 @@ const copy = {
   follow_up_only: ["Nur Folgeimpfungen in der Apotheke", "Uniquement les doses suivantes en pharmacie", "Follow-up doses only in the pharmacy", "Solo dosi successive in farmacia"],
   not_allowed: ["In dieser Apotheke nicht erlaubt", "Non autorisée dans cette pharmacie", "Not allowed in this pharmacy", "Non consentita in questa farmacia"],
   doctor_needed: ["Ärztliche Abklärung erforderlich", "Avis médical nécessaire", "Medical assessment needed", "Valutazione medica necessaria"],
-  up_to_date: ["Aktuell keine weitere Dosis fällig", "Aucune dose supplémentaire due actuellement", "No additional dose due now", "Nessuna ulteriore dose dovuta ora"],
-  booster_due: ["Auffrischimpfung fällig", "Rappel à faire", "Booster due", "Richiamo dovuto"],
-  catch_up_needed: ["Nachholimpfung erforderlich", "Rattrapage nécessaire", "Catch-up needed", "Recupero necessario"],
-  info_missing: ["Angaben zu klären", "Informations à clarifier", "Information to clarify", "Informazioni da chiarire"],
+  ok: ["In Ordnung", "En ordre", "Up to date", "In regola"],
+  action_needed: ["Aktion erforderlich", "Action nécessaire", "Action needed", "Azione necessaria"],
+  unknown: ["Angaben zu klären", "Informations à clarifier", "Information to clarify", "Informazioni da chiarire"],
+  up_to_date: ["In Ordnung", "En ordre", "Up to date", "In regola"],
+  booster_due: ["Aktion erforderlich", "Action nécessaire", "Action needed", "Azione necessaria"],
+  catch_up_needed: ["Aktion erforderlich", "Action nécessaire", "Action needed", "Azione necessaria"],
+  info_missing: ["Ich weiß es nicht.", "Je ne sais pas.", "I don't know.", "Non lo so."],
   patientLead: ["Für Sie bedeutet das:", "Pour vous, cela signifie :", "For you, this means:", "Per Lei significa:"],
   actionLead: ["Nächster Schritt:", "Prochaine étape :", "Next step:", "Prossimo passo:"],
   calculationLead: ["Berechnung:", "Calcul :", "Calculation:", "Calcolo:"],
