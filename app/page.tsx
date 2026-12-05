@@ -1,5 +1,5 @@
-import { VaccineNavigatorApp } from "@/components/VaccineNavigatorApp";
+import { VaccTrackerApp } from "@/components/VaccTrackerApp";
 
 export default function HomePage() {
-  return <VaccineNavigatorApp />;
+  return <VaccTrackerApp />;
 }

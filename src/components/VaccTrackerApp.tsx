@@ -59,7 +59,7 @@ function Workspace() {
   );
 }
 
-export function VaccineNavigatorApp() {
+export function VaccTrackerApp() {
   return (
     <SessionProvider>
       <TooltipProvider delayDuration={200}>

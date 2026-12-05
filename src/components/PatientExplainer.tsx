@@ -42,7 +42,7 @@ function colon(lang: Lang): string {
   return lang === "fr" ? "\u202f:" : ":";
 }
 
-/** Build a clean, localized PDF/print document title (e.g. `Vaccination_Summary_BE_2026-12-05`). */
+/** Build a clean, localized PDF/print document title (e.g. `VaccTracker_Summary_BE_2026-12-05`). */
 export function patientReportFilename(
   lang: Lang,
   canton: string | null | undefined,

@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { VaccineNavigatorApp } from "@/components/VaccineNavigatorApp";
+import { VaccTrackerApp } from "@/components/VaccTrackerApp";
 import { demoSession } from "@/mocks/sampleResponses";
 import { SessionProvider, useSession } from "@/state/useSessionStore";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -51,7 +51,7 @@ function DemoHarness({ id }: { id: "B1" | "B2" | "B3" | "B4" | "B5" }) {
   );
 }
 
-describe("VaccineNavigatorApp UI flow", () => {
+describe("VaccTrackerApp UI flow", () => {
   beforeEach(() => {
     vi.stubGlobal("fetch", vi.fn((input: string, init?: RequestInit) => {
       if (input === "/api/v1/evaluate") return evaluateRequest(init);
@@ -61,8 +61,8 @@ describe("VaccineNavigatorApp UI flow", () => {
   afterEach(() => vi.unstubAllGlobals());
 
   it("renders the start screen with reference date 05.12.2026, single manual-entry button, Team Amazon.ia footer, and no OpenAI mention", () => {
-    render(<VaccineNavigatorApp />);
-    expect(screen.getByText("Impf-Navigator")).toBeInTheDocument();
+    render(<VaccTrackerApp />);
+    expect(screen.getByText("VaccTracker")).toBeInTheDocument();
     expect(screen.getByText("05.12.2026")).toBeInTheDocument();
     expect(screen.getByText("Impfausweis hinzufügen")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: DICTS.de.manual })).toBeInTheDocument();
@@ -80,7 +80,7 @@ describe("VaccineNavigatorApp UI flow", () => {
     vi.stubGlobal("fetch", fetcher);
 
     const copy = DICTS.de;
-    render(<VaccineNavigatorApp />);
+    render(<VaccTrackerApp />);
 
     // Sample button is enabled immediately without checking upload consent
     const sampleBtn = screen.getByRole("button", { name: copy.loadSample });
@@ -169,7 +169,7 @@ describe("VaccineNavigatorApp UI flow", () => {
     // Switch to Patient Mode (Part A)
     fireEvent.click(screen.getByRole("button", { name: /Der Person zeigen|Show to patient/i }));
     expect(
-      await screen.findByRole("heading", { level: 1, name: /Impf/ }),
+      await screen.findByRole("heading", { level: 1, name: "VaccTracker" }),
     ).toBeInTheDocument();
   });
 
@@ -193,7 +193,7 @@ describe("VaccineNavigatorApp UI flow", () => {
       static override createObjectURL() { return "blob:fictional-booklet"; }
     });
 
-    const { container } = render(<VaccineNavigatorApp />);
+    const { container } = render(<VaccTrackerApp />);
     const upload = screen.getByRole("button", { name: copy.chooseButton });
     expect(upload).toBeDisabled();
     fireEvent.click(screen.getByRole("checkbox", { name: copy.fictionalConfirmed }));
@@ -217,7 +217,7 @@ describe("VaccineNavigatorApp UI flow", () => {
     fireEvent.click(analyse);
     fireEvent.click(await screen.findByRole("button", { name: copy.showPatient }));
     expect(screen.getByRole("button", { name: copy.print })).toBeInTheDocument();
-    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(/Impf/);
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("VaccTracker");
     expect(fetcher.mock.calls.map(([url]) => url)).toEqual(["/api/v1/extract", "/api/v1/evaluate"]);
   });
 
@@ -666,14 +666,14 @@ describe("VaccineNavigatorApp UI flow", () => {
     const printSpy = vi.fn(() => {
       // During print(), document lang & localized PDF filename must match the active header language, canton, and date
       expect(document.documentElement.lang).toBe("it");
-      expect(document.title).toBe("Riepilogo_vaccinale_VD_2026-12-05");
+      expect(document.title).toBe("VaccTracker_Riepilogo_vaccinale_VD_2026-12-05");
     });
     vi.stubGlobal("print", printSpy);
 
     const copyDe = DICTS.de;
     const copyFr = DICTS.fr;
     const copyIt = DICTS.it;
-    render(<VaccineNavigatorApp />);
+    render(<VaccTrackerApp />);
 
     // Load B5 mock (complete full-date booklet)
     const sampleBtn = screen.getByRole("button", { name: copyDe.loadSample });
@@ -714,11 +714,11 @@ describe("VaccineNavigatorApp UI flow", () => {
     // Print prints in the active header language (Italian) and keeps localized PDF title while open
     fireEvent.click(screen.getByRole("button", { name: copyIt.print }));
     expect(printSpy).toHaveBeenCalledTimes(1);
-    expect(document.title).toBe("Riepilogo_vaccinale_VD_2026-12-05");
+    expect(document.title).toBe("VaccTracker_Riepilogo_vaccinale_VD_2026-12-05");
 
     // Returning to pharmacist view restores the previous document title
     fireEvent.click(screen.getByRole("button", { name: copyIt.back }));
-    expect(document.title).not.toBe("Riepilogo_vaccinale_VD_2026-12-05");
+    expect(document.title).not.toBe("VaccTracker_Riepilogo_vaccinale_VD_2026-12-05");
   });
 
   it("normalizes inferred two-digit dates to dd.mm.yyyy in inputs, updates confidence when birth date changes, and flags out-of-range dates", async () => {
@@ -979,7 +979,7 @@ describe("VaccineNavigatorApp UI flow", () => {
 
   it("renders localized, formatted official sources with expandable de-columnized original excerpts in French", async () => {
     const copyFr = DICTS.fr;
-    render(<VaccineNavigatorApp />);
+    render(<VaccTrackerApp />);
 
     // Switch interface to French before evaluating B2
     const headerLangGroup = screen.getByRole("group", { name: DICTS.de.interface });
@@ -1059,7 +1059,7 @@ describe("VaccineNavigatorApp UI flow", () => {
 
   it("displays an explicit localized Cancel button on the New session confirmation modal", async () => {
     const copy = DICTS.de;
-    render(<VaccineNavigatorApp />);
+    render(<VaccTrackerApp />);
     fireEvent.click(screen.getByRole("button", { name: copy.manual }));
     expect(await screen.findByText(copy.emptyRows)).toBeInTheDocument();
 
@@ -1075,7 +1075,7 @@ describe("VaccineNavigatorApp UI flow", () => {
 
   it("shows calculation drawers on verdict cards and renders compact reference links without raw URLs in both pharmacist and patient views", async () => {
     const copy = DICTS.de;
-    render(<VaccineNavigatorApp />);
+    render(<VaccTrackerApp />);
 
     // Load B5 sample, confirm all, mark All No in triage, and evaluate
     const sampleBtn = screen.getByRole("button", { name: copy.loadSample });
@@ -1109,7 +1109,7 @@ describe("VaccineNavigatorApp UI flow", () => {
     expect(reportArticle.textContent).toContain(copy.patientReportFooter);
     expect(reportArticle.textContent).not.toContain("Sprachhilfe");
     expect(reportArticle.textContent).not.toMatch(/https?:\/\//);
-    expect(document.title).toBe("Impfuebersicht_VD_2026-12-05");
+    expect(document.title).toBe("VaccTracker_Impfuebersicht_VD_2026-12-05");
 
     // Check B3 patient report specifics: RSV self-pay pill + sentence, no duplicate source on unknown cards, print-safe Action icon
     fireEvent.click(screen.getByRole("button", { name: copy.newSession }));
@@ -1140,7 +1140,7 @@ describe("VaccineNavigatorApp UI flow", () => {
     fireEvent.click(await screen.findByRole("button", { name: enCopy.showPatient }));
 
     const enArticle = (await screen.findByRole("heading", { level: 1, name: enCopy.appName })).closest("article")!;
-    expect(document.title).toBe("Vaccination_Summary_BE_2026-12-05");
+    expect(document.title).toBe("VaccTracker_Summary_BE_2026-12-05");
     const rsvHeading = within(enArticle).getByRole("heading", { level: 2, name: "RSV" });
     const rsvCard = rsvHeading.parentElement!;
     expect(rsvCard.textContent).toContain(enCopy.selfPay);
@@ -1197,7 +1197,7 @@ describe("VaccineNavigatorApp UI flow", () => {
       },
     );
 
-    const { container } = render(<VaccineNavigatorApp />);
+    const { container } = render(<VaccTrackerApp />);
     fireEvent.click(screen.getByRole("button", { name: copy.manual }));
     expect(await screen.findByText(copy.emptyRows)).toBeInTheDocument();
 

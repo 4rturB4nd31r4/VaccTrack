@@ -1,8 +1,8 @@
 {
-  "name": "amazon.ia",
+  "name": "vacctracker",
   "version": "1.0.0",
   "private": true,
-  "description": "Trusted Vaccine Navigator — Swiss pharmacy vaccination verification workspace and API (GSK × START Hack League Zurich 2026)",
+  "description": "VaccTracker — Swiss pharmacy vaccination verification workspace and API (GSK × START Hack League Zurich 2026)",
   "scripts": {
     "dev": "next dev",
     "build": "next build --webpack",
@@ -16,16 +16,16 @@
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/4rturB4nd31r4/Amazon.ia.git"
+    "url": "git+https://github.com/4rturB4nd31r4/VaccTracker.git"
   },
   "keywords": [],
   "author": "",
   "license": "ISC",
   "type": "module",
   "bugs": {
-    "url": "https://github.com/4rturB4nd31r4/Amazon.ia/issues"
+    "url": "https://github.com/4rturB4nd31r4/VaccTracker/issues"
   },
-  "homepage": "https://github.com/4rturB4nd31r4/Amazon.ia#readme",
+  "homepage": "https://github.com/4rturB4nd31r4/VaccTracker#readme",
   "dependencies": {
     "@radix-ui/react-accordion": "^1.2.12",
     "@radix-ui/react-alert-dialog": "^1.1.15",

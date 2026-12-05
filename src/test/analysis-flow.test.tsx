@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { VaccineNavigatorApp } from "@/components/VaccineNavigatorApp";
+import { VaccTrackerApp } from "@/components/VaccTrackerApp";
 import { POST } from "../../app/api/v1/evaluate/route";
 import { DICTS } from "@/lib/i18n";
 import { analysisPermissionLabel, analysisText } from "@/lib/analysis-copy";
@@ -49,7 +49,7 @@ describe("Analyse full application path", () => {
     vi.stubGlobal("URL", class extends URL {
       static override createObjectURL() { return "blob:test-ocr-page"; }
     });
-    const { container } = render(<VaccineNavigatorApp />);
+    const { container } = render(<VaccTrackerApp />);
     fireEvent.click(screen.getByRole("checkbox", { name: DICTS.de.fictionalConfirmed }));
     fireEvent.change(container.querySelector("input[type=file]")!, { target: { files: [new File(["image"], "fictional.jpg", { type: "image/jpeg" })] } });
     const nextBtn = await screen.findByRole("button", { name: DICTS.de.next });

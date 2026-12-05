@@ -7,7 +7,7 @@ import type {
 } from "@/types/contract";
 
 const en = {
-  appName: "Vaccine Navigator",
+  appName: "VaccTracker",
   tagline: "Swiss pharmacy vaccination check",
   today: "Today",
   newSession: "New session",
@@ -199,7 +199,7 @@ const en = {
   patientReportSubtitle: "Prepared by your Swiss pharmacy according to the official Swiss Vaccination Plan.",
   patientReportFooter:
     "This personal summary reflects the official Swiss Vaccination Plan (FOPH / FCV) and the information reviewed today. It does not replace medical advice — please bring it to your next pharmacy or doctor visit.",
-  patientReportFilePrefix: "Vaccination_Summary",
+  patientReportFilePrefix: "VaccTracker_Summary",
   patientWhere: "Where",
   patientCoverage: "Insurance",
   dontKnow: "I don't know — the data does not allow a safe answer.",
@@ -221,7 +221,7 @@ const en = {
 export type Dict = typeof en;
 
 const de: Dict = {
-  appName: "Impf-Navigator",
+  appName: "VaccTracker",
   tagline: "Impfcheck für Schweizer Apotheken",
   today: "Heute",
   newSession: "Neue Beratung",
@@ -413,7 +413,7 @@ const de: Dict = {
   patientReportSubtitle: "Erstellt von Ihrer Schweizer Apotheke gemäss Schweizerischem Impfplan.",
   patientReportFooter:
     "Diese persönliche Übersicht basiert auf dem offiziellen Schweizerischen Impfplan (BAG / EKIF) und den heute geprüften Angaben. Sie ersetzt keine ärztliche Beratung – bitte bringen Sie das Blatt zu Ihrem nächsten Apotheken- oder Arztbesuch mit.",
-  patientReportFilePrefix: "Impfuebersicht",
+  patientReportFilePrefix: "VaccTracker_Impfuebersicht",
   patientWhere: "Ort",
   patientCoverage: "Versicherung",
   dontKnow: "Ich weiss es nicht – die Daten erlauben keine sichere Antwort.",
@@ -434,7 +434,7 @@ const de: Dict = {
 };
 
 const fr: Dict = {
-  appName: "Navigateur vaccinal",
+  appName: "VaccTracker",
   tagline: "Contrôle vaccinal pour pharmacies suisses",
   today: "Aujourd'hui",
   newSession: "Nouvelle consultation",
@@ -628,7 +628,7 @@ const fr: Dict = {
   patientReportSubtitle: "Préparé par votre pharmacie suisse selon le Plan de vaccination suisse officiel.",
   patientReportFooter:
     "Ce résumé personnel repose sur le Plan de vaccination suisse officiel (OFSP / CFV) et les informations vérifiées aujourd’hui. Il ne remplace pas un avis médical\u202f: apportez-le lors de votre prochaine visite en pharmacie ou chez votre médecin.",
-  patientReportFilePrefix: "Resume_vaccinal",
+  patientReportFilePrefix: "VaccTracker_Resume_vaccinal",
   patientWhere: "Où",
   patientCoverage: "Assurance",
   dontKnow: "Je ne sais pas — les données ne permettent pas de répondre avec certitude.",
@@ -649,7 +649,7 @@ const fr: Dict = {
 };
 
 const it: Dict = {
-  appName: "Navigatore vaccinale",
+  appName: "VaccTracker",
   tagline: "Controllo vaccinale per farmacie svizzere",
   today: "Oggi",
   newSession: "Nuova consulenza",
@@ -843,7 +843,7 @@ const it: Dict = {
   patientReportSubtitle: "Preparato dalla Sua farmacia svizzera secondo il Calendario vaccinale svizzero ufficiale.",
   patientReportFooter:
     "Questo riepilogo personale si basa sul Calendario vaccinale svizzero ufficiale (UFSP / CFV) e sulle informazioni verificate oggi. Non sostituisce il parere medico: lo porti con sé alla prossima visita in farmacia o dal Suo medico.",
-  patientReportFilePrefix: "Riepilogo_vaccinale",
+  patientReportFilePrefix: "VaccTracker_Riepilogo_vaccinale",
   patientWhere: "Dove",
   patientCoverage: "Assicurazione",
   dontKnow: "Non lo so — i dati non permettono una risposta sicura.",
