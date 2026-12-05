@@ -54,6 +54,7 @@ export const PatientHeader = z
     remarks: nullableText.default(null),
     needs_review: z.boolean().default(true),
     birth_date_region: VisionRegion.nullable().optional(),
+    postal_code_region: VisionRegion.nullable().optional(),
     allergies_region: VisionRegion.nullable().optional(),
     remarks_region: VisionRegion.nullable().optional(),
   })
@@ -97,6 +98,7 @@ export const VisionPatientHeader = z
     remarks: nullableText,
     needs_review: z.boolean(),
     birth_date_region: VisionRegion.nullable().default(null),
+    postal_code_region: VisionRegion.nullable().default(null),
     allergies_region: VisionRegion.nullable().default(null),
     remarks_region: VisionRegion.nullable().default(null),
   })

@@ -663,7 +663,13 @@ describe("VaccineNavigatorApp UI flow", () => {
     expect(within(ocrRow).getByText("92%")).toBeInTheDocument();
     expect(within(manualRow).getByText("92%")).toBeInTheDocument();
 
-    // 4. Enter a two-digit date before birth (14.5.84) -> fails closed as unverifiable (30%) keeping raw input and red warning
+    // 4. Enter a 4-digit year with single-digit month (14.6.2004) -> normalizes to 14.06.2004 with NO inferred badge
+    fireEvent.change(manualDateInput, { target: { value: "14.6.2004" } });
+    fireEvent.blur(manualDateInput);
+    expect(manualDateInput).toHaveValue("14.06.2004");
+    expect(within(manualRow).queryByText(copy.inferredYear)).not.toBeInTheDocument();
+
+    // 5. Enter a two-digit date before birth (14.5.84) -> fails closed as unverifiable (30%) keeping raw input and red warning
     fireEvent.change(manualDateInput, { target: { value: "14.5.84" } });
     fireEvent.blur(manualDateInput);
     expect(manualDateInput).toHaveValue("14.5.84");
@@ -713,5 +719,65 @@ describe("VaccineNavigatorApp UI flow", () => {
     expect(screen.getByRole("article", { name: VACCINE_NAMES.rsv.de })).toBeInTheDocument();
     expect(screen.queryByRole("article", { name: VACCINE_NAMES.influenza.de })).not.toBeInTheDocument();
     expect(screen.queryByRole("article", { name: VACCINE_NAMES.fsme.de })).not.toBeInTheDocument();
+  });
+
+  it("highlights the booklet postcode region one-way from the canton dropdown only for the inferred option, never from clicking the image", async () => {
+    const qc = new QueryClient();
+    const copy = DICTS.de;
+    render(
+      <QueryClientProvider client={qc}>
+        <SessionProvider>
+          <TooltipProvider>
+            <DemoHarness id="B1" />
+          </TooltipProvider>
+        </SessionProvider>
+      </QueryClientProvider>,
+    );
+
+    await screen.findByDisplayValue("14.06.2004");
+    const cantonCombo = screen.getByRole("combobox", { name: copy.canton });
+    const cantonBox = document.getElementById("box-patient_canton")!;
+    expect(cantonBox).not.toBeNull();
+
+    // Postcode box on booklet is strictly non-interactive (cannot be clicked/hovered on the image)
+    expect(cantonBox).not.toHaveAttribute("role", "button");
+    expect(cantonBox.className).toContain("pointer-events-none");
+    expect(cantonBox.className).not.toContain("border-info");
+    fireEvent.mouseEnter(cantonBox);
+    fireEvent.click(cantonBox);
+    expect(cantonBox.className).not.toContain("border-info");
+
+    // Hovering the dropdown when 📍 (ZH) is selected highlights the postcode region in blue, and mouseLeave clears it
+    fireEvent.mouseEnter(cantonCombo);
+    expect(cantonBox.className).toContain("border-info");
+    expect(cantonCombo.className).toContain("border-info");
+    fireEvent.mouseLeave(cantonCombo);
+    expect(cantonBox.className).not.toContain("border-info");
+
+    // Clicking the dropdown while 📍 (ZH) is selected highlights the postcode region; selecting a non-📍 canton (BE) clears it
+    fireEvent.click(cantonCombo);
+    expect(cantonBox.className).toContain("border-info");
+    const bernItem = await screen.findByText(/Bern/);
+    fireEvent.click(bernItem);
+    expect(cantonBox.className).not.toContain("border-info");
+
+    // When BE (non-📍) is selected, hovering or clicking the dropdown must NOT highlight the booklet postcode region
+    fireEvent.mouseEnter(cantonCombo);
+    expect(cantonBox.className).not.toContain("border-info");
+    fireEvent.click(cantonCombo);
+    expect(cantonBox.className).not.toContain("border-info");
+
+    // Hovering the 📍 option (ZH) inside the open list previews the region, and selecting it highlights it again
+    const zhItem = (await screen.findByText(/Zürich/)).closest("[cmdk-item]")!;
+    fireEvent.mouseEnter(zhItem);
+    expect(cantonBox.className).toContain("border-info");
+    fireEvent.mouseLeave(zhItem);
+    expect(cantonBox.className).not.toContain("border-info");
+    fireEvent.click(zhItem);
+    expect(cantonBox.className).toContain("border-info");
+
+    // Escape clears the selection highlight
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(cantonBox.className).not.toContain("border-info");
   });
 });

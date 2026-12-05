@@ -64,6 +64,7 @@ export const sessionSchema = z.object({
   patient_extracted: z.object({
     birth_date: field.extend({ value: date.nullable() }),
     inferred_canton_from_zip: cantonSchema.nullable(),
+    inferred_canton_region: region.nullable().optional(),
     allergies: field,
     remarks: field,
   }),

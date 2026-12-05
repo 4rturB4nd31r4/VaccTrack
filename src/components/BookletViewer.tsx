@@ -15,7 +15,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { useSession } from "@/state/useSessionStore";
-import { createManualRow, emptySession } from "@/lib/session";
+import { CANTON_ANCHOR_ID, createManualRow, emptySession } from "@/lib/session";
 import { BOOKLET_SAMPLES } from "@/lib/bookletSamples";
 import { matchesVaccineEntry } from "@/lib/vaccineMap";
 import { vaccineKey } from "@/types/analysis";
@@ -28,6 +28,8 @@ interface Box {
   label: string;
   region: Region;
   tone: "verified" | "review" | "unverifiable" | "neutral";
+  /** When false, highlights strictly from the right panel and cannot be hovered or clicked on the booklet. */
+  interactive?: boolean;
 }
 
 const IMAGE_TYPES = "image/jpeg,image/png";
@@ -261,6 +263,15 @@ export function BookletViewer() {
         });
       }
     }
+    if (pe.inferred_canton_from_zip && pe.inferred_canton_region) {
+      out.push({
+        id: CANTON_ANCHOR_ID,
+        label: t.canton,
+        region: pe.inferred_canton_region,
+        tone: "neutral",
+        interactive: false,
+      });
+    }
     for (const v of payload.vaccinations_extracted) {
       if (!v.source_region || v.ignored) continue;
       out.push({
@@ -282,6 +293,7 @@ export function BookletViewer() {
     payload.vaccinations_extracted,
     t.allergies,
     t.birthDate,
+    t.canton,
     t.remarks,
   ]);
 
@@ -298,6 +310,7 @@ export function BookletViewer() {
         pe.birth_date.anchor_id,
         pe.allergies.anchor_id,
         pe.remarks.anchor_id,
+        ...(pe.inferred_canton_from_zip && pe.inferred_canton_region ? [CANTON_ANCHOR_ID] : []),
         ...payload.vaccinations_extracted.filter((v) => !v.ignored).map((v) => v.id),
       ]);
     }
@@ -402,6 +415,7 @@ export function BookletViewer() {
               />
               {visible.map((b) => {
                 const hasPanelTarget = linkedPanelIds.has(b.id);
+                const canInteract = hasPanelTarget && b.interactive !== false;
                 const activeId = hoveredId ?? selectedId;
                 const active =
                   hasPanelTarget &&
@@ -412,27 +426,27 @@ export function BookletViewer() {
                   <div
                     key={b.id}
                     id={`box-${b.id}`}
-                    data-selectable-id={hasPanelTarget ? b.id : undefined}
-                    role={hasPanelTarget ? "button" : undefined}
-                    tabIndex={hasPanelTarget ? 0 : undefined}
-                    aria-label={hasPanelTarget ? b.label : undefined}
-                    onMouseEnter={hasPanelTarget ? () => setHoveredId(b.id) : undefined}
+                    data-selectable-id={canInteract ? b.id : undefined}
+                    role={canInteract ? "button" : undefined}
+                    tabIndex={canInteract ? 0 : undefined}
+                    aria-label={canInteract ? b.label : undefined}
+                    onMouseEnter={canInteract ? () => setHoveredId(b.id) : undefined}
                     onMouseLeave={
-                      hasPanelTarget
+                      canInteract
                         ? () => {
                             if (hoveredId === b.id) setHoveredId(null);
                           }
                         : undefined
                     }
                     onMouseDown={
-                      hasPanelTarget
+                      canInteract
                         ? (e) => {
                             pointerDownPos.current = { x: e.clientX, y: e.clientY };
                           }
                         : undefined
                     }
                     onPointerDown={
-                      hasPanelTarget
+                      canInteract
                         ? (e) => {
                             if (Number.isFinite(e.clientX) && Number.isFinite(e.clientY)) {
                               pointerDownPos.current = { x: e.clientX, y: e.clientY };
@@ -441,7 +455,7 @@ export function BookletViewer() {
                         : undefined
                     }
                     onClick={
-                      hasPanelTarget
+                      canInteract
                         ? (e) => {
                             const start = pointerDownPos.current;
                             pointerDownPos.current = null;
@@ -454,7 +468,7 @@ export function BookletViewer() {
                         : undefined
                     }
                     onKeyDown={
-                      hasPanelTarget
+                      canInteract
                         ? (e) => {
                             if (e.key === "Enter" || e.key === " ") {
                               e.preventDefault();
@@ -465,7 +479,7 @@ export function BookletViewer() {
                     }
                     className={cn(
                       "absolute rounded-sm border-2 transition-all active:!transform-none",
-                      hasPanelTarget ? "pointer-events-auto cursor-pointer" : "pointer-events-none",
+                      canInteract ? "pointer-events-auto cursor-pointer" : "pointer-events-none",
                       b.tone === "verified" && "border-success/70 bg-success/5",
                       b.tone === "review" && "border-warning bg-warning/10",
                       b.tone === "unverifiable" && "border-danger bg-danger/10",

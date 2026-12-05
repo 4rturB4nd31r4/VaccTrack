@@ -57,6 +57,7 @@ function installVisionFixture(endpoint = localVision, date = "2022", birthDate =
               remarks: null,
               needs_review: false,
               birth_date_region: region,
+              postal_code_region: region,
             },
             doses: [{
               page_section: "A",
@@ -98,6 +99,7 @@ describe("native booklet API", () => {
     expect(session.booklet_pages).toHaveLength(2);
     expect(session.booklet_pages[0]).toMatchObject({ width_px: 1920, height_px: 1404 });
     expect(session.patient_extracted.birth_date.value).toBe("1992-03-14");
+    expect(session.patient_extracted.inferred_canton_region).toEqual({ page_index: 0, ...region });
     const [first, second] = session.vaccinations_extracted;
     expect(first).toMatchObject({
       date_precision: "year_only",
@@ -191,6 +193,7 @@ describe("native booklet API", () => {
               remarks: null,
               needs_review: true,
               birth_date_region: region,
+              postal_code_region: region,
             },
             doses: [{
               page_section: "FSME",
@@ -221,6 +224,18 @@ describe("native booklet API", () => {
       read_status: "needs_review",
       needs_review: true,
     });
+
+    // 4-digit OCR date with single-digit month (14.6.2004) normalizes to 14.06.2004 without date_inferred_from
+    installVisionFixture(localVision, "14.6.2004", "14.03.1992");
+    const singleDigitMonth = await extract(await upload(true, false));
+    expect(singleDigitMonth.status).toBe(200);
+    const singleDigitSession = await singleDigitMonth.json() as VaccineSessionPayload;
+    expect(singleDigitSession.vaccinations_extracted[0]).toMatchObject({
+      date_raw: "14.06.2004",
+      date_parsed: "2004-06-14",
+      date_precision: "full",
+    });
+    expect(singleDigitSession.vaccinations_extracted[0]?.date_inferred_from).toBeUndefined();
 
     // Evaluating only a single user-selected vaccine returns HTTP 200 with only that vaccine
     sessionWithBirth.vaccinations_extracted[0]!.verified_by_pharmacist = true;

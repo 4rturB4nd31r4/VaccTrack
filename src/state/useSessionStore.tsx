@@ -3,7 +3,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { Lang, Region, VaccineSessionPayload } from "@/types/contract";
 import type { AnalysisResponse } from "@/types/analysis";
-import { emptySession } from "@/lib/session";
+import { CANTON_ANCHOR_ID, emptySession } from "@/lib/session";
 import { formatSwissDate } from "@/lib/dates";
 import { DICTS, type Dict } from "@/lib/i18n";
 import { ApiError, evaluate, extract, errorCode, usingMock, type ApiErrorCode } from "@/lib/api";
@@ -220,6 +220,9 @@ export function SessionProvider({ children }: { children: ReactNode }) {
             allergies: mergeField("allergies"),
             remarks: mergeField("remarks"),
             inferred_canton_from_zip: current.inferred_canton_from_zip ?? incoming.inferred_canton_from_zip,
+            inferred_canton_region: current.inferred_canton_from_zip
+              ? (current.inferred_canton_region ?? null)
+              : shift(incoming.inferred_canton_region ?? null),
           },
           vaccinations_extracted: [...old.vaccinations_extracted, ...result.vaccinations_extracted.map((row) => ({
             ...row,
@@ -308,10 +311,12 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       }
       if (origin === "panel") {
         const region =
-          payload.vaccinations_extracted.find((v) => v.id === id)?.source_region ??
-          Object.values(payload.patient_extracted).find(
-            (f) => typeof f === "object" && f !== null && "anchor_id" in f && f.anchor_id === id,
-          )?.source_region;
+          id === CANTON_ANCHOR_ID
+            ? payload.patient_extracted.inferred_canton_region
+            : payload.vaccinations_extracted.find((v) => v.id === id)?.source_region ??
+              Object.values(payload.patient_extracted).find(
+                (f) => typeof f === "object" && f !== null && "anchor_id" in f && f.anchor_id === id,
+              )?.source_region;
         if (region) setActivePage(region.page_index);
       }
     },

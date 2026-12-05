@@ -34,7 +34,7 @@ Return the header only when visible. Capture the raw birth date, its confidence,
 residential postal code only when legible, and the written allergies and remarks. Set the header's
 needs_review to true if its date is incomplete or any header reading is uncertain. Set
 image_needs_review to true if cropping, image quality or layout may have hidden entries.
-Use the same rectangle format for birth_date_region, allergies_region and remarks_region.
+Use the same rectangle format for birth_date_region, postal_code_region, allergies_region and remarks_region.
 Never copy names, street addresses, signatures or provider identifiers into any field.
 Return only the structured transcription. Do not give medical advice.`;
 

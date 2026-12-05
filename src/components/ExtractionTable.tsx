@@ -23,7 +23,7 @@ import { useSession } from "@/state/useSessionStore";
 import type { ExtractedField, VaccinationEntry } from "@/types/contract";
 import {
   applyDateInferenceConfidence,
-  formatInferredDate,
+  formatNormalizedDate,
   formatSwissDate,
   isTwoDigitYearRaw,
   maskSwissDate,
@@ -208,7 +208,7 @@ export function PatientPanel() {
                         birthIso: parsed,
                         referenceDate: p.session_context.reference_date,
                       });
-                      const expanded = formatInferredDate(inferred);
+                      const expanded = inferred.year_inferred ? formatNormalizedDate(inferred) : null;
                       const baseConfidence = row.source === "manual" ? 1 : (row.ocr_confidence ?? row.confidence);
                       return {
                         ...row,
@@ -333,13 +333,13 @@ function Row({ v, dup }: { v: VaccinationEntry; dup: VaccinationEntry | undefine
           onBlur={() => {
             if (dateDraft === v.date_raw) return;
             const parsed = parseRawDate(dateDraft, { birthIso, referenceDate });
-            const expanded = formatInferredDate(parsed);
-            const nextDateRaw = expanded ?? dateDraft;
+            const normalized = formatNormalizedDate(parsed);
+            const nextDateRaw = normalized ?? dateDraft;
             const baseConfidence = v.source === "manual" ? 1 : (v.ocr_confidence ?? v.confidence);
             setDateDraft(nextDateRaw);
             update({
               date_raw: nextDateRaw,
-              date_inferred_from: expanded ? dateDraft.trim() : undefined,
+              date_inferred_from: parsed.year_inferred ? dateDraft.trim() : undefined,
               date_parsed: parsed.date_parsed,
               date_year: parsed.date_year,
               date_month: parsed.date_month,

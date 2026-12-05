@@ -176,9 +176,8 @@ export function applyDateInferenceConfidence(baseConfidence: number, parsed: Par
   return Math.round(Math.min(baseConfidence, parsed.confidence_factor) * 100) / 100;
 }
 
-/** Formats a resolved inferred date into canonical Swiss dd.mm.yyyy (or mm.yyyy for month-year). */
-export function formatInferredDate(parsed: ParsedRawDate): string | null {
-  if (!parsed.year_inferred) return null;
+/** Formats any parsed full or month-year date into canonical Swiss dd.mm.yyyy or mm.yyyy. */
+export function formatNormalizedDate(parsed: ParsedRawDate): string | null {
   if (parsed.date_parsed) return formatSwissDate(parsed.date_parsed);
   if (parsed.date_precision === "month_year" && parsed.date_month && parsed.date_year) {
     return `${String(parsed.date_month).padStart(2, "0")}.${parsed.date_year}`;

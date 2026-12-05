@@ -9,8 +9,7 @@ import type {
 } from "@/types/contract";
 import {
   applyDateInferenceConfidence,
-  formatInferredDate,
-  isTwoDigitYearRaw,
+  formatNormalizedDate,
   parseRawDate,
 } from "@/lib/dates";
 import { emptySession } from "@/lib/session";
@@ -906,6 +905,7 @@ export function demoSession(id: DemoId): VaccineSessionPayload {
     s.patient_extracted = {
       birth_date: field("patient_birth_date", "1992-03-14", 0.97, coverBirth),
       inferred_canton_from_zip: "ZH",
+      inferred_canton_region: R(0, 0.21, 0.506, 0.102, 0.04),
       allergies: field("patient_allergies", null, 0.95, coverAllergies),
       remarks: field("patient_remarks", null, 0.95, coverRemarks),
     };
@@ -915,6 +915,7 @@ export function demoSession(id: DemoId): VaccineSessionPayload {
     s.patient_extracted = {
       birth_date: field("patient_birth_date", "1959-08-02", 0.97, coverBirth),
       inferred_canton_from_zip: "NE",
+      inferred_canton_region: R(0, 0.208, 0.494, 0.14, 0.044),
       allergies: field("patient_allergies", null, 0.95, coverAllergies),
       remarks: field("patient_remarks", null, 0.95, coverRemarks),
     };
@@ -928,6 +929,7 @@ export function demoSession(id: DemoId): VaccineSessionPayload {
     s.patient_extracted = {
       birth_date: field("patient_birth_date", "1948-06-11", 0.97, coverBirth),
       inferred_canton_from_zip: "BE",
+      inferred_canton_region: R(0, 0.205, 0.496, 0.095, 0.042),
       allergies: field("patient_allergies", "Penicillin?", 0.88, coverAllergies, true),
       remarks: field("patient_remarks", null, 0.95, coverRemarks),
     };
@@ -937,6 +939,7 @@ export function demoSession(id: DemoId): VaccineSessionPayload {
     s.patient_extracted = {
       birth_date: field("patient_birth_date", "1981-01-23", 0.96, coverBirth),
       inferred_canton_from_zip: "VS",
+      inferred_canton_region: R(0, 0.194, 0.498, 0.09, 0.048),
       allergies: field("patient_allergies", null, 0.95, coverAllergies),
       remarks: field("patient_remarks", null, 0.95, coverRemarks),
     };
@@ -946,6 +949,7 @@ export function demoSession(id: DemoId): VaccineSessionPayload {
     s.patient_extracted = {
       birth_date: field("patient_birth_date", "2007-09-30", 0.98, coverBirth),
       inferred_canton_from_zip: "VD",
+      inferred_canton_region: R(0, 0.196, 0.478, 0.122, 0.036),
       allergies: field("patient_allergies", null, 0.95, coverAllergies),
       remarks: field("patient_remarks", null, 0.95, coverRemarks),
     };
@@ -954,15 +958,19 @@ export function demoSession(id: DemoId): VaccineSessionPayload {
   const birthIso = s.patient_extracted.birth_date.value;
   const referenceDate = s.session_context.reference_date;
   s.vaccinations_extracted = s.vaccinations_extracted.map((entry) => {
-    if (!isTwoDigitYearRaw(entry.date_raw)) return entry;
     const parsed = parseRawDate(entry.date_raw, { birthIso, referenceDate });
-    const expanded = formatInferredDate(parsed);
-    return {
-      ...entry,
-      ...(expanded ? { date_raw: expanded, date_inferred_from: entry.date_raw.trim() } : {}),
-      ocr_confidence: entry.confidence,
-      confidence: applyDateInferenceConfidence(entry.confidence, parsed),
-    };
+    const normalized = formatNormalizedDate(parsed);
+    if (!normalized) return entry;
+    if (parsed.year_inferred) {
+      return {
+        ...entry,
+        date_raw: normalized,
+        date_inferred_from: entry.date_raw.trim(),
+        ocr_confidence: entry.confidence,
+        confidence: applyDateInferenceConfidence(entry.confidence, parsed),
+      };
+    }
+    return normalized !== entry.date_raw ? { ...entry, date_raw: normalized } : entry;
   });
   return s;
 }
