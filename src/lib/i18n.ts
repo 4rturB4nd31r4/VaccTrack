@@ -8,7 +8,7 @@ import type {
 
 const en = {
   appName: "VaccTracker",
-  tagline: "Swiss pharmacy vaccination check",
+  tagline: "On track with your health",
   today: "Today",
   newSession: "New session",
   newSessionConfirm: "Clear this patient? All images and data are removed.",
@@ -124,14 +124,22 @@ const en = {
     "Date of birth is missing or unconfirmed — verify the patient's birth date on the booklet cover.",
   gap_no_doses:
     "No vaccination entries were recorded from the booklet — check for missing pages or add doses manually.",
+  gap_ignored_rows_one:
+    "Ignored booklet entry (1): {items} — verify against the original booklet or earlier records.",
   gap_ignored_rows:
     "Ignored booklet entries ({n}): {items} — verify against the original booklet or earlier records.",
   gap_ignored_rows_generic:
     "One or more booklet entries were ignored — verify against the original booklet.",
+  gap_partial_dates_one:
+    "Incomplete vaccination date (1): {items} — confirm the exact day and month from earlier records.",
   gap_partial_dates:
     "Incomplete vaccination dates ({n}): {items} — confirm the exact day and month from earlier records.",
+  gap_unmapped_vaccines_one:
+    "Unrecognized vaccine label (1): {items} — verify the exact vaccine product on the booklet.",
   gap_unmapped_vaccines:
     "Unrecognized vaccine labels ({n}): {items} — verify the exact vaccine product on the booklet.",
+  gap_unverified_notes_one:
+    "Unverified or self-reported entry (1): {items} — confirm official vaccination proof.",
   gap_unverified_notes:
     "Unverified or self-reported entries ({n}): {items} — confirm official vaccination proof.",
   gap_unclear_page:
@@ -211,6 +219,8 @@ const en = {
   mockNote: "Sample session: fictional records evaluated by the same deterministic rules.",
   back: "Back to pharmacist view",
   print: "Print summary",
+  addToCalendar: "Add reminder (.ics)",
+  downloadAllReminders: "Save all reminders (.ics)",
   listen: "Listen",
   recommended: "Recommended",
   hereToday: "Can be done here today",
@@ -224,7 +234,7 @@ export type Dict = typeof en;
 
 const de: Dict = {
   appName: "VaccTracker",
-  tagline: "Impfcheck für Schweizer Apotheken",
+  tagline: "On track with your health",
   today: "Heute",
   newSession: "Neue Beratung",
   newSessionConfirm: "Diese Person löschen? Alle Bilder und Daten werden entfernt.",
@@ -340,14 +350,22 @@ const de: Dict = {
     "Geburtsdatum fehlt oder ist unbestätigt – Geburtsdatum auf der Ausweisseite prüfen.",
   gap_no_doses:
     "Keine Impfeinträge aus dem Ausweis erfasst – prüfen, ob Seiten fehlen, oder Dosen manuell ergänzen.",
+  gap_ignored_rows_one:
+    "Ignorierter Ausweiseintrag (1): {items} – im Originalausweis oder in früheren Unterlagen prüfen.",
   gap_ignored_rows:
     "Ignorierte Ausweiseinträge ({n}): {items} – im Originalausweis oder in früheren Unterlagen prüfen.",
   gap_ignored_rows_generic:
     "Mindestens ein Ausweiseintrag wurde ignoriert – im Originalausweis prüfen.",
+  gap_partial_dates_one:
+    "Unvollständiges Impfdatum (1): {items} – genauen Tag und Monat anhand früherer Unterlagen klären.",
   gap_partial_dates:
     "Unvollständige Impfdaten ({n}): {items} – genauen Tag und Monat anhand früherer Unterlagen klären.",
+  gap_unmapped_vaccines_one:
+    "Nicht erkannter Impfstoffname (1): {items} – genaues Produkt im Ausweis prüfen.",
   gap_unmapped_vaccines:
     "Nicht erkannte Impfstoffnamen ({n}): {items} – genaues Produkt im Ausweis prüfen.",
+  gap_unverified_notes_one:
+    "Unbestätigter oder selbst berichteter Eintrag (1): {items} – offiziellen Impfnachweis prüfen.",
   gap_unverified_notes:
     "Unbestätigte oder selbst berichtete Einträge ({n}): {items} – offiziellen Impfnachweis prüfen.",
   gap_unclear_page:
@@ -427,6 +445,8 @@ const de: Dict = {
   mockNote: "Beispiel-Sitzung: fiktive Daten mit denselben deterministischen Regeln geprüft.",
   back: "Zurück zur Apothekenansicht",
   print: "Zusammenfassung drucken",
+  addToCalendar: "Erinnerung (.ics)",
+  downloadAllReminders: "Alle Erinnerungen (.ics)",
   listen: "Anhören",
   recommended: "Empfohlen",
   hereToday: "Heute hier möglich",
@@ -439,7 +459,7 @@ const de: Dict = {
 
 const fr: Dict = {
   appName: "VaccTracker",
-  tagline: "Contrôle vaccinal pour pharmacies suisses",
+  tagline: "On track with your health",
   today: "Aujourd'hui",
   newSession: "Nouvelle consultation",
   newSessionConfirm:
@@ -557,14 +577,22 @@ const fr: Dict = {
     "Date de naissance manquante ou non confirmée\u202f: vérifier la date de naissance sur la couverture du carnet.",
   gap_no_doses:
     "Aucune vaccination enregistrée depuis le carnet\u202f: vérifier si des pages manquent ou saisir les doses manuellement.",
+  gap_ignored_rows_one:
+    "Entrée du carnet ignorée (1)\u202f: {items} — vérifier sur le carnet original ou les documents antérieurs.",
   gap_ignored_rows:
     "Entrées du carnet ignorées ({n})\u202f: {items} — vérifier sur le carnet original ou les documents antérieurs.",
   gap_ignored_rows_generic:
     "Une ou plusieurs entrées du carnet ont été ignorées\u202f: vérifier sur le carnet original.",
+  gap_partial_dates_one:
+    "Date vaccinale incomplète (1)\u202f: {items} — confirmer le jour et le mois exacts d’après les documents antérieurs.",
   gap_partial_dates:
-    "Dates vaccinales incomplètes ({n})\u202f: {items} — confirmer le jour et le mois exacts d'après les documents antérieurs.",
+    "Dates vaccinales incomplètes ({n})\u202f: {items} — confirmer le jour et le mois exacts d’après les documents antérieurs.",
+  gap_unmapped_vaccines_one:
+    "Nom de vaccin non reconnu (1)\u202f: {items} — vérifier le produit exact sur le carnet.",
   gap_unmapped_vaccines:
     "Noms de vaccins non reconnus ({n})\u202f: {items} — vérifier le produit exact sur le carnet.",
+  gap_unverified_notes_one:
+    "Entrée non vérifiée ou déclarée (1)\u202f: {items} — confirmer la preuve officielle de vaccination.",
   gap_unverified_notes:
     "Entrées non vérifiées ou déclarées ({n})\u202f: {items} — confirmer la preuve officielle de vaccination.",
   gap_unclear_page:
@@ -644,6 +672,8 @@ const fr: Dict = {
   mockNote: "Session exemple\u202f: données fictives évaluées par les mêmes règles déterministes.",
   back: "Retour à la vue pharmacie",
   print: "Imprimer le résumé",
+  addToCalendar: "Rappel calendrier (.ics)",
+  downloadAllReminders: "Tous les rappels (.ics)",
   listen: "Écouter",
   recommended: "Recommandé",
   hereToday: "Possible ici aujourd'hui",
@@ -656,7 +686,7 @@ const fr: Dict = {
 
 const it: Dict = {
   appName: "VaccTracker",
-  tagline: "Controllo vaccinale per farmacie svizzere",
+  tagline: "On track with your health",
   today: "Oggi",
   newSession: "Nuova consulenza",
   newSessionConfirm: "Cancellare questa persona? Tutte le immagini e i dati verranno rimossi.",
@@ -774,14 +804,22 @@ const it: Dict = {
     "Data di nascita mancante o non confermata: verificare la data di nascita sulla copertina del libretto.",
   gap_no_doses:
     "Nessuna vaccinazione registrata dal libretto: verificare eventuali pagine mancanti o inserire le dosi manualmente.",
+  gap_ignored_rows_one:
+    "Annotazione del libretto ignorata (1): {items} — verificare sul libretto originale o su documenti precedenti.",
   gap_ignored_rows:
     "Annotazioni del libretto ignorate ({n}): {items} — verificare sul libretto originale o su documenti precedenti.",
   gap_ignored_rows_generic:
     "Una o più annotazioni del libretto sono state ignorate: verificare sul libretto originale.",
+  gap_partial_dates_one:
+    "Data vaccinale incompleta (1): {items} — confermare giorno e mese esatti da documenti precedenti.",
   gap_partial_dates:
     "Date vaccinali incomplete ({n}): {items} — confermare giorno e mese esatti da documenti precedenti.",
+  gap_unmapped_vaccines_one:
+    "Nome di vaccino non riconosciuto (1): {items} — verificare il prodotto esatto sul libretto.",
   gap_unmapped_vaccines:
     "Nomi di vaccini non riconosciuti ({n}): {items} — verificare il prodotto esatto sul libretto.",
+  gap_unverified_notes_one:
+    "Annotazione non verificata o autoriferita (1): {items} — confermare la documentazione ufficiale.",
   gap_unverified_notes:
     "Annotazioni non verificate o autoriferite ({n}): {items} — confermare la documentazione ufficiale.",
   gap_unclear_page:
@@ -861,6 +899,8 @@ const it: Dict = {
   mockNote: "Sessione di esempio: dati fittizi valutati con le stesse regole deterministiche.",
   back: "Torna alla vista farmacia",
   print: "Stampa riepilogo",
+  addToCalendar: "Promemoria (.ics)",
+  downloadAllReminders: "Tutti i promemoria (.ics)",
   listen: "Ascolta",
   recommended: "Raccomandato",
   hereToday: "Possibile qui oggi",

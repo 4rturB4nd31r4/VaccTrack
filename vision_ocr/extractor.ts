@@ -84,20 +84,20 @@ function extractDose(raw: VisionDose, id: string): [ExtractedDose, string[]] {
       ? (["illegible", null] as const)
       : ([rawPrecision, rawParsedDate] as const);
   if (datePrecision === "illegible") {
-    warnings.push("Data ausente, incerta ou inválida. Confira a data e o ano na caderneta.");
+    warnings.push("Date is missing, uncertain, or invalid. Check the date and year on the booklet.");
   } else if (datePrecision === "year_only") {
-    warnings.push("Data registrada somente com o ano.");
+    warnings.push("Date recorded with year only.");
   } else if (datePrecision === "month_year") {
-    warnings.push("Data registrada somente com mês e ano.");
+    warnings.push("Date recorded with month and year only.");
   }
 
   const vaccination = normalizeVaccine(raw.vaccine_raw);
   let antigens = vaccination.mapped_antigens;
   if (uncertain.has("vaccine")) {
     antigens = [];
-    warnings.push("Nome da vacina com leitura incerta.");
+    warnings.push("Vaccine name transcription is uncertain.");
   } else if (vaccination.needs_review) {
-    warnings.push(vaccination.warning ?? "Identificação da vacina requer revisão.");
+    warnings.push(vaccination.warning ?? "Vaccine identification requires review.");
   }
 
   let lot = raw.lot_number?.trim() || null;
@@ -105,25 +105,25 @@ function extractDose(raw: VisionDose, id: string): [ExtractedDose, string[]] {
     !LOT_CODE.test(lot) || UNKNOWN_LOT.has(lot.toLowerCase().replace(/[ ./_-]/g, ""))
   ))) {
     lot = null;
-    warnings.push("Lote ilegível ou incerto.");
+    warnings.push("Lot number is illegible or uncertain.");
   }
 
   const stamp = uncertain.has("stamp") ? null : raw.has_official_stamp;
-  if (stamp === null) warnings.push("Presença de carimbo incerta.");
+  if (stamp === null) warnings.push("Official stamp presence is uncertain.");
   if ([raw.notes, raw.vaccine_raw].some((text) => PATIENT_REPORT.test(text ?? ""))) {
-    warnings.push("Relato do paciente. Confira a comprovação da aplicação.");
+    warnings.push("Patient-reported entry. Verify official proof of vaccination.");
   }
   if (stamp !== true && COPIED_ENTRY.test(raw.notes ?? "")) {
-    warnings.push("Entrada copiada sem carimbo confirmado. Confira o registro original.");
+    warnings.push("Copied entry without a confirmed stamp. Check the original record.");
   }
   if (uncertain.has("other") || UNCERTAIN_TEXT.test(raw.notes ?? "")) {
-    warnings.push("A entrada contém outra anotação incerta.");
+    warnings.push("Entry contains an additional uncertain note.");
   }
   if (raw.confidence === null || raw.confidence < MIN_CONFIDENCE) {
-    warnings.push("Confiança de leitura baixa ou não informada.");
+    warnings.push("Low or missing OCR confidence.");
   }
   if (raw.needs_review && warnings.length === 0) {
-    warnings.push("O motor de visão sinalizou a entrada para conferência.");
+    warnings.push("The vision engine flagged this entry for review.");
   }
 
   return [{
@@ -158,20 +158,20 @@ function extractPatient(raw: VisionPatientHeader): [PatientHeader, string[]] {
       if (birthDateConfidence !== null) {
         birthDateConfidence = applyDateInferenceConfidence(birthDateConfidence, inferred);
       }
-      warnings.push("Ano da data de nascimento com 2 dígitos inferido; confirme na caderneta.");
+      warnings.push("Two-digit birth-date year was inferred; confirm on the booklet.");
     }
   }
-  if (birthDate === null) warnings.push("Data de nascimento ausente, incompleta ou ilegível.");
+  if (birthDate === null) warnings.push("Date of birth is missing, incomplete, or illegible.");
   if (raw.birth_date_confidence === null || raw.birth_date_confidence < MIN_CONFIDENCE) {
     birthDate = null;
-    warnings.push("Confiança de leitura da data de nascimento baixa ou não informada.");
+    warnings.push("Low or missing OCR confidence for date of birth.");
   }
   const canton = cantonFromSwissPostcode(raw.postal_code);
   if (raw.postal_code && canton === null) {
-    warnings.push("Não foi possível identificar o cantão suíço pelo código postal informado.");
+    warnings.push("Could not identify a Swiss canton from the transcribed postal code.");
   }
   if (raw.needs_review || [...raw.allergies, raw.remarks ?? ""].some((text) => UNCERTAIN_TEXT.test(text))) {
-    warnings.push("O cabeçalho contém informações que precisam de conferência.");
+    warnings.push("Header contains information that requires verification.");
   }
 
   return [{
@@ -194,7 +194,7 @@ function detectMediaType(image: Buffer): "image/jpeg" | "image/png" {
     signature.every((byte, index) => image[index] === byte);
   if (matches(JPEG_SIGNATURE)) return "image/jpeg";
   if (matches(PNG_SIGNATURE)) return "image/png";
-  throw new VisionExtractionError("A imagem da caderneta deve estar em JPEG ou PNG.");
+  throw new VisionExtractionError("The booklet image must be a valid JPEG or PNG file.");
 }
 
 export function extractBookletFromBuffer(
@@ -217,7 +217,7 @@ options: BookletExtractionOptions = {},
   const image = Buffer.isBuffer(imageBytes) ? imageBytes : Buffer.from(imageBytes);
   const mediaType = detectMediaType(image);
   if (options.mediaType !== undefined && options.mediaType.trim().toLowerCase() !== mediaType) {
-    throw new VisionExtractionError("O mediaType informado não corresponde ao formato da imagem.");
+    throw new VisionExtractionError("The declared mediaType does not match the image format.");
   }
   const imageId = createHash("sha256").update(image).digest("hex").slice(0, 16);
   const sourceImage = posix.basename(options.sourceImageName?.replaceAll("\\", "/") ?? "")
@@ -228,11 +228,11 @@ options: BookletExtractionOptions = {},
     response = await engine.transcribe(image, mediaType, options.signal);
   } catch (error) {
     if (error instanceof VisionExtractionError) throw error;
-    throw new VisionExtractionError("Falha durante a transcrição da imagem.");
+    throw new VisionExtractionError("Image transcription failed.");
   }
   const transcription = VisionTranscription.safeParse(response);
   if (!transcription.success) {
-    throw new VisionExtractionError("O motor de visão retornou uma transcrição inválida.");
+    throw new VisionExtractionError("The vision engine returned an invalid transcription.");
   }
 
   const result: BookletExtractionResult = {
@@ -243,10 +243,10 @@ options: BookletExtractionOptions = {},
     image_needs_review: transcription.data.image_needs_review,
   };
   if (transcription.data.image_needs_review) {
-    result.warnings.push("A imagem precisa de conferência. Algumas entradas podem estar ausentes.");
+    result.warnings.push("Image quality or framing requires review. Some entries may be missing.");
   }
   if (transcription.data.doses.length === 0) {
-    result.warnings.push("Nenhuma dose foi transcrita. Confira a caderneta original.");
+    result.warnings.push("No doses were transcribed. Check the original booklet.");
   }
   if (transcription.data.patient !== null) {
     const [patient, warnings] = extractPatient(transcription.data.patient);

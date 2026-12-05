@@ -34,6 +34,12 @@ describe("dictionaries", () => {
     expect(DICTS.fr.allNotAsked).toContain("\u202f:");
     expect(DICTS.fr.allNo).toContain("\u202f:");
   });
+  it("keeps the VaccTracker slogan in English across all supported interface languages", () => {
+    for (const l of LANGS) {
+      expect(DICTS[l].appName).toBe("VaccTracker");
+      expect(DICTS[l].tagline).toBe("On track with your health");
+    }
+  });
   it("does not mention OpenAI in any UI dictionary", () => {
     for (const l of LANGS) {
       for (const [k, v] of Object.entries(DICTS[l])) {

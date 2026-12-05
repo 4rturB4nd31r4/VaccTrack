@@ -5,6 +5,7 @@ import {
   ArrowLeft,
   Ban,
   BookOpenCheck,
+  CalendarPlus,
   CheckCircle2,
   ExternalLink,
   HelpCircle,
@@ -20,9 +21,18 @@ import { useSession } from "@/state/useSessionStore";
 import { DICTS } from "@/lib/i18n";
 import {
   analysisStatusLabel,
+  granularStatusLabel,
   isExplicitlySelfPay,
+  resolveGranularStatus,
   stripTrailingSourceNote,
 } from "@/lib/analysis-copy";
+import {
+  buildCalendarIcs,
+  calendarFilename,
+  downloadIcsFile,
+  isValidIsoDate,
+  scheduledReminderItems,
+} from "@/lib/calendarReminder";
 import { formatSwissDate } from "@/lib/dates";
 import { compactSourceText, formatSourceReference } from "@/lib/sourceLinks";
 import type { AnalysisStatus, AnalysisVaccine } from "@/types/analysis";
@@ -57,18 +67,30 @@ export function patientReportFilename(
   return parts.join("_");
 }
 
-function PatientVaccineCard({ vaccine, lang }: { vaccine: AnalysisVaccine; lang: Lang }) {
+function PatientVaccineCard({
+  vaccine,
+  lang,
+  canton,
+  referenceDate,
+}: {
+  vaccine: AnalysisVaccine;
+  lang: Lang;
+  canton: string | null | undefined;
+  referenceDate: string;
+}) {
   const pt = DICTS[lang];
-  const isAction =
-    vaccine.status === "action_needed" ||
-    vaccine.status === "booster_due" ||
-    vaccine.status === "catch_up_needed";
-  const isUnknown = vaccine.status === "unknown" || vaccine.status === "info_missing";
-  const isNotIndicated = vaccine.decision.code === "not_indicated";
+  const granular = resolveGranularStatus(vaccine, lang);
+  const isAction = granular === "booster_due" || granular === "catch_up_needed";
+  const isUnknown = granular === "information_missing";
+  const isNotIndicated = granular === "not_indicated";
   const isActionableOrScheduled =
     vaccine.decision.code === "due_now" ||
     vaccine.decision.code === "scheduled_future" ||
     vaccine.decision.code === "unknown_missing_data";
+  const scheduledDate =
+    vaccine.decision.code === "scheduled_future" && isValidIsoDate(vaccine.decision.next_due_date)
+      ? vaccine.decision.next_due_date
+      : null;
 
   const cardBorder = isAction
     ? "border-primary/25 bg-card"
@@ -91,7 +113,7 @@ function PatientVaccineCard({ vaccine, lang }: { vaccine: AnalysisVaccine; lang:
         ? "border-border bg-secondary text-muted-foreground"
         : "border-success/20 bg-success-soft text-success";
 
-  const statusLabel = isNotIndicated ? pt.notNeeded : analysisStatusLabel(lang, vaccine.status);
+  const statusLabel = granularStatusLabel(lang, granular, "patient");
 
   const nextDuePill =
     vaccine.decision.code === "due_now"
@@ -211,6 +233,23 @@ function PatientVaccineCard({ vaccine, lang }: { vaccine: AnalysisVaccine; lang:
         </div>
       )}
 
+      {scheduledDate && (
+        <div className="no-print mt-3 border-t border-border/60 pt-2.5">
+          <button
+            type="button"
+            onClick={() => {
+              const item = [{ id: vaccine.id, name: vaccine.name, nextDueDate: scheduledDate, canton }];
+              const ics = buildCalendarIcs(item, lang, referenceDate);
+              if (ics) downloadIcsFile(ics, calendarFilename(item, lang, referenceDate));
+            }}
+            className="inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-border/80 bg-card px-2.5 py-1 text-xs font-medium text-foreground/85 transition-colors hover:border-primary/40 hover:bg-accent hover:text-accent-foreground"
+          >
+            <CalendarPlus className="size-3.5 shrink-0" />
+            <span>{pt.addToCalendar}</span>
+          </button>
+        </div>
+      )}
+
       {sourceRef && (
         <div className="mt-3 flex items-center gap-1.5 border-t border-border/60 pt-2.5 text-[11px] text-muted-foreground">
           <span className="shrink-0 font-medium">
@@ -267,10 +306,17 @@ export function PatientExplainer() {
   const clarifyCount = sortedVaccines.filter((v) => STATUS_PRIORITY[v.status] === 1).length;
   const okCount = sortedVaccines.filter((v) => STATUS_PRIORITY[v.status] === 2).length;
 
+  const reminderItems = scheduledReminderItems(sortedVaccines, patient.canton);
+
   const handlePrint = () => {
     document.documentElement.lang = lang;
     document.title = reportTitle;
     window.print();
+  };
+
+  const handleDownloadAllReminders = () => {
+    const ics = buildCalendarIcs(reminderItems, lang, referenceDate);
+    if (ics) downloadIcsFile(ics, calendarFilename(reminderItems, lang, referenceDate));
   };
 
   return (
@@ -279,9 +325,20 @@ export function PatientExplainer() {
         <Button variant="ghost" onClick={() => setView("verdict")}>
           <ArrowLeft /> {t.back}
         </Button>
-        <Button variant="outline" disabled={evaluationPending} onClick={handlePrint}>
-          {evaluationPending ? <Loader2 className="animate-spin" /> : <Printer />} {t.print}
-        </Button>
+        <div className="flex flex-wrap items-center gap-2">
+          {reminderItems.length > 1 && (
+            <Button
+              variant="outline"
+              disabled={evaluationPending}
+              onClick={handleDownloadAllReminders}
+            >
+              <CalendarPlus /> {pt.downloadAllReminders}
+            </Button>
+          )}
+          <Button variant="outline" disabled={evaluationPending} onClick={handlePrint}>
+            {evaluationPending ? <Loader2 className="animate-spin" /> : <Printer />} {t.print}
+          </Button>
+        </div>
       </div>
       <article
         lang={lang}
@@ -292,7 +349,12 @@ export function PatientExplainer() {
             <p className="text-xs font-semibold uppercase tracking-wider text-primary">
               {pt.patientReportTitle}
             </p>
-            <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">{pt.appName}</h1>
+            <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-0.5">
+              <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">{pt.appName}</h1>
+              <span lang="en" className="text-xs font-medium text-muted-foreground">
+                {pt.tagline}
+              </span>
+            </div>
             <p className="text-sm text-muted-foreground">{pt.patientReportSubtitle}</p>
           </div>
           <div className="flex shrink-0 flex-wrap items-center gap-2 whitespace-nowrap text-xs sm:flex-nowrap print:flex-nowrap">
@@ -337,7 +399,13 @@ export function PatientExplainer() {
 
         <div className="mt-5 grid grid-cols-1 items-start gap-4 md:grid-cols-2 print:mt-4 print:grid-cols-2 print:gap-3">
           {sortedVaccines.map((vaccine) => (
-            <PatientVaccineCard key={vaccine.id} vaccine={vaccine} lang={lang} />
+            <PatientVaccineCard
+              key={vaccine.id}
+              vaccine={vaccine}
+              lang={lang}
+              canton={patient.canton}
+              referenceDate={referenceDate}
+            />
           ))}
         </div>
 

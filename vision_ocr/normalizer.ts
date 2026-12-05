@@ -201,7 +201,7 @@ export function normalizeVaccine(vaccineRaw: string | null): VaccineNormalizatio
       vaccine_raw: vaccineRaw,
       mapped_antigens: [],
       needs_review: true,
-      warning: "Nome da vacina ausente ou ilegível.",
+      warning: "Vaccine name is missing or illegible.",
     };
   }
 
@@ -210,7 +210,7 @@ export function normalizeVaccine(vaccineRaw: string | null): VaccineNormalizatio
       vaccine_raw: vaccineRaw,
       mapped_antigens: [],
       needs_review: true,
-      warning: "Nome da vacina desconhecido ou ambíguo.",
+      warning: "Vaccine name is unknown or ambiguous.",
     };
   }
 
@@ -220,7 +220,7 @@ export function normalizeVaccine(vaccineRaw: string | null): VaccineNormalizatio
       vaccine_raw: vaccineRaw,
       mapped_antigens: [],
       needs_review: true,
-      warning: "Nome da vacina desconhecido ou ambíguo.",
+      warning: "Vaccine name is unknown or ambiguous.",
     };
   }
 

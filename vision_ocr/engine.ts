@@ -62,8 +62,8 @@ const transcriptionSchema = z.toJSONSchema(VisionTranscription, {
 // The API requires a root object with required, closed properties at every level.
 // Zod's output schema makes defaulted regions required but still nullable.
 const { $schema: _draft, ...openAITranscriptionSchema } = transcriptionSchema;
-const INVALID_TRANSCRIPTION = "O motor de visão retornou uma transcrição inválida.";
-const TIMEOUT = "O motor de visão excedeu o tempo limite.";
+const INVALID_TRANSCRIPTION = "The vision engine returned an invalid transcription.";
+const TIMEOUT = "The vision engine timed out.";
 
 const completion = z.object({
   choices: z.tuple([
@@ -106,22 +106,22 @@ interface HttpVisionOptions {
 function validateEndpoint(apiUrl: string): URL {
   const authority = /^https?:\/\/([^/?#]+)/i.exec(apiUrl)?.[1];
   if (!authority || authority.includes("@") || /[\s\\]/u.test(apiUrl)) {
-    throw new VisionConfigurationError("Use uma URL HTTP(S) completa e sem credenciais em VISION_OCR_API_URL.");
+    throw new VisionConfigurationError("Use a full HTTP(S) URL without embedded credentials in VISION_OCR_API_URL.");
   }
 
   let endpoint: URL;
   try {
     endpoint = new URL(apiUrl);
   } catch {
-    throw new VisionConfigurationError("VISION_OCR_API_URL deve ser uma URL HTTP(S) completa.");
+    throw new VisionConfigurationError("VISION_OCR_API_URL must be a valid HTTP(S) URL.");
   }
   if (endpoint.port === "0") {
-    throw new VisionConfigurationError("Use uma porta válida em VISION_OCR_API_URL.");
+    throw new VisionConfigurationError("Use a valid port in VISION_OCR_API_URL.");
   }
   if (apiUrl !== OPENAI_CHAT_COMPLETIONS &&
       !/^(?:localhost|127\.0\.0\.1|\[::1\])(?::\d*)?$/i.test(authority)) {
     throw new VisionConfigurationError(
-      "VISION_OCR_API_URL deve apontar para um servidor local ou para o endpoint oficial de Chat Completions da OpenAI.",
+      "VISION_OCR_API_URL must point to a local loopback server or the official OpenAI Chat Completions endpoint.",
     );
   }
   return endpoint;
@@ -145,10 +145,10 @@ export class HttpVisionEngine implements VisionEngine {
     const endpoint = apiUrl ? validateEndpoint(apiUrl) : null;
     if (endpoint?.href === OPENAI_CHAT_COMPLETIONS && !apiKey) missing.push("VISION_OCR_API_KEY");
     if (!endpoint || missing.length > 0) {
-      throw new VisionConfigurationError(`Configure ${missing.join(", ")} no ambiente ou no .env.`);
+      throw new VisionConfigurationError(`Configure ${missing.join(", ")} in the environment or .env.local.`);
     }
     if (!Number.isInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 2_147_483_647) {
-      throw new VisionConfigurationError("O tempo limite do motor de visão deve ser um inteiro positivo válido.");
+      throw new VisionConfigurationError("The vision engine timeout must be a valid positive integer.");
     }
 
     this.#endpoint = endpoint;
@@ -172,7 +172,7 @@ export class HttpVisionEngine implements VisionEngine {
   async transcribe(image: Buffer, mediaType: string, requestSignal?: AbortSignal): Promise<VisionTranscription> {
     const openAI = this.requiresBundledImages;
     if (openAI && (mediaType !== "image/jpeg" || !isBundledBookletImage(image))) {
-      throw new VisionExtractionError("O OCR da OpenAI aceita apenas as imagens fictícias originais do CASE.");
+      throw new VisionExtractionError("OpenAI OCR accepts only the original fictional CASE booklet images.");
     }
 
     const payload = {
@@ -219,12 +219,12 @@ export class HttpVisionEngine implements VisionEngine {
       });
     } catch {
       if (signal.aborted) throw new VisionTimeoutError(TIMEOUT);
-      throw new VisionExtractionError("Falha de conexão com o motor de visão.");
+      throw new VisionExtractionError("Connection to the vision engine failed.");
     }
 
     if (!response.ok) {
       void response.body?.cancel().catch(() => {});
-      throw new VisionExtractionError(`O motor de visão retornou HTTP ${response.status}.`);
+      throw new VisionExtractionError(`The vision engine returned HTTP ${response.status}.`);
     }
 
     let envelope: unknown;
@@ -241,7 +241,7 @@ export class HttpVisionEngine implements VisionEngine {
     }
     const [{ finish_reason: finishReason, message }] = parsedEnvelope.data.choices;
     if ((finishReason != null && finishReason !== "stop") || message.refusal) {
-      throw new VisionExtractionError("O motor de visão interrompeu ou recusou a leitura.");
+      throw new VisionExtractionError("The vision engine stopped early or refused the transcription.");
     }
 
     if (typeof message.content !== "string") {

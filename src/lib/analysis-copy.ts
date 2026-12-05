@@ -1,6 +1,7 @@
-import type { AnalysisPermission, AnalysisStatus, DecisionCode } from "@/types/analysis";
+import type { AnalysisPermission, AnalysisStatus, AnalysisVaccine, DecisionCode } from "@/types/analysis";
 import type { Lang } from "@/types/contract";
 import { formatSwissDate } from "./dates";
+import { DICTS, STATUS_LABELS } from "./i18n";
 
 const copy = {
   unknownLabel: ["Ich weiß es nicht.", "Je ne sais pas.", "I don't know.", "Non lo so."],
@@ -47,6 +48,65 @@ export function analysisText(lang: Lang, key: keyof typeof copy): string {
 
 export const analysisStatusLabel = (lang: Lang, status: AnalysisStatus) => analysisText(lang, status);
 export const analysisPermissionLabel = (lang: Lang, status: AnalysisPermission) => analysisText(lang, status);
+
+export type GranularStatus =
+  | "up_to_date"
+  | "not_indicated"
+  | "booster_due"
+  | "catch_up_needed"
+  | "information_missing";
+
+const BOOSTER_STEP_PREFIXES: Record<Lang, readonly string[]> = {
+  de: ["Intervall gemäss Impfplan:", "Letzte dokumentierte Dosis:", "Nächster Termin:"],
+  fr: ["Intervalle selon le plan de vaccination:", "Dernière dose documentée:", "Prochaine dose:"],
+  en: ["Interval in the vaccination plan:", "Last documented dose:", "Next dose date:"],
+  it: ["Intervallo secondo il piano vaccinale:", "Ultima dose documentata:", "Prossima dose:"],
+};
+
+/**
+ * Resolve a wire-compatible AnalysisVaccine into the granular 5-state clinical badge
+ * (up_to_date, not_indicated, booster_due, catch_up_needed, information_missing)
+ * without altering the strict API contract.
+ */
+export function resolveGranularStatus(
+  vaccine: Pick<AnalysisVaccine, "id" | "status" | "decision" | "calculation">,
+  lang: Lang,
+): GranularStatus {
+  if (
+    vaccine.status === "unknown" ||
+    vaccine.status === "info_missing" ||
+    vaccine.decision.code === "unknown_missing_data"
+  ) {
+    return "information_missing";
+  }
+  if (vaccine.status === "ok" || vaccine.status === "up_to_date") {
+    return vaccine.decision.code === "not_indicated" ? "not_indicated" : "up_to_date";
+  }
+  if (vaccine.status === "booster_due") return "booster_due";
+  if (vaccine.status === "catch_up_needed") return "catch_up_needed";
+
+  // action_needed (due_now): separate boosters (seasonal or post-primary DTP/FSME) from primary/catch-up doses.
+  if (vaccine.id === "influenza" || vaccine.id === "covid19") return "booster_due";
+  if (vaccine.id === "dtp" || vaccine.id === "fsme") {
+    const prefixes = BOOSTER_STEP_PREFIXES[lang];
+    const hasBoosterTrace = vaccine.calculation.steps.some((step) =>
+      prefixes.some((prefix) => step.includes(prefix)),
+    );
+    return hasBoosterTrace ? "booster_due" : "catch_up_needed";
+  }
+  return "catch_up_needed";
+}
+
+export function granularStatusLabel(
+  lang: Lang,
+  status: GranularStatus,
+  audience: "pharmacist" | "patient" = "pharmacist",
+): string {
+  if (status === "not_indicated") {
+    return audience === "patient" ? DICTS[lang].notNeeded : STATUS_LABELS.not_recommended[lang];
+  }
+  return STATUS_LABELS[status][lang];
+}
 
 /** Localized user-facing display label for decision.next_due_label (Swiss dd.mm.yyyy for future dates). */
 export function formatNextDueLabel(lang: Lang, code: DecisionCode, nextDueDate: string | null): string {

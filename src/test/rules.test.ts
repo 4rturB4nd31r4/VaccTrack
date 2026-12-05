@@ -37,6 +37,18 @@ import {
 } from "@/lib/review";
 import { cantonFromSwissPostcode } from "@/lib/swissPostcodes";
 import { findExcipientMatches } from "@/lib/excipients";
+import {
+  granularStatusLabel,
+  resolveGranularStatus,
+} from "@/lib/analysis-copy";
+import {
+  buildCalendarIcs,
+  calendarFilename,
+  escapeIcsText,
+  foldIcsLine,
+  nextDayCompact,
+  scheduledReminderItems,
+} from "@/lib/calendarReminder";
 import { computeAnalysis } from "@/server/analysis";
 import { createManualRow, emptySession } from "@/lib/session";
 import { inferAntigensFromLabel, matchesVaccineEntry } from "@/lib/vaccineMap";
@@ -605,6 +617,122 @@ describe("Evaluate is blocked until review", () => {
       url: "https://apobern.ch/dienstleistungen/",
     });
   });
+  it("resolves granular clinical status badges (up to date, not indicated, booster due, catch-up needed, information missing) without altering the API contract", () => {
+    const b3 = confirmAllEntries(demoSession("B3"));
+    b3.patient_extracted.allergies.value = "Penicillin";
+    b3.patient_extracted.allergies.verified_by_pharmacist = true;
+    b3.patient_extracted.allergies.needs_review = false;
+    b3.patient_extracted.allergies.read_status = "verified";
+    b3.session_context.app_language = "en";
+    b3.pharmacist_triage = {
+      is_pregnant: false,
+      is_immunocompromised: false,
+      has_autoimmune_disease: false,
+      has_chronic_condition: false,
+      risk_conditions: [],
+      has_severe_vaccine_allergy: false,
+      has_acute_severe_illness: false,
+      is_post_exposure: false,
+      has_medical_prescription: false,
+      lives_or_visits_fsme_risk_area: false,
+      close_contact_infant_under_6m: false,
+      has_confirmed_covid19_infection_last_six_months: false,
+    };
+
+    const res = computeAnalysis(b3);
+    const byId = (id: string) => res.vaccines.find((v) => v.id === id)!;
+
+    expect(resolveGranularStatus(byId("influenza"), "en")).toBe("booster_due");
+    expect(granularStatusLabel("en", "booster_due")).toBe("Booster due");
+    expect(resolveGranularStatus(byId("covid19"), "en")).toBe("booster_due");
+    expect(resolveGranularStatus(byId("pneumococcal"), "en")).toBe("catch_up_needed");
+    expect(granularStatusLabel("en", "catch_up_needed")).toBe("Catch-up needed");
+    expect(resolveGranularStatus(byId("rsv"), "en")).toBe("catch_up_needed");
+    expect(resolveGranularStatus(byId("herpes_zoster"), "en")).toBe("up_to_date");
+    expect(resolveGranularStatus(byId("fsme"), "en")).toBe("not_indicated");
+    expect(granularStatusLabel("en", "not_indicated", "pharmacist")).toBe("Not indicated");
+    expect(granularStatusLabel("en", "not_indicated", "patient")).toBe("Not needed now");
+    expect(resolveGranularStatus(byId("dtp"), "en")).toBe("information_missing");
+    expect(granularStatusLabel("en", "information_missing")).toBe("Information missing");
+
+    // Incomplete DTP primary series resolves to catch_up_needed, while overdue post-primary booster resolves to booster_due
+    expect(
+      resolveGranularStatus(
+        {
+          id: "dtp",
+          status: "action_needed",
+          decision: { code: "due_now", headline: "", next_due_date: null, next_due_label: "Immediate", booklet_check_hint: null },
+          calculation: { available: true, steps: ["Age: 34 years", "Documented primary series: 2 of 3 doses documented."] },
+        },
+        "en",
+      ),
+    ).toBe("catch_up_needed");
+    expect(
+      resolveGranularStatus(
+        {
+          id: "dtp",
+          status: "action_needed",
+          decision: { code: "due_now", headline: "", next_due_date: null, next_due_label: "Immediate", booklet_check_hint: null },
+          calculation: { available: true, steps: ["Last documented dose: 01.05.2000", "Interval in the vaccination plan: 20 years"] },
+        },
+        "en",
+      ),
+    ).toBe("booster_due");
+  });
+
+  it("generates RFC 5545-compliant, privacy-safe .ics calendar reminders with proper date rollover and UTF-8 75-octet folding", () => {
+    expect(nextDayCompact("2031-12-31")).toBe("20320101");
+    expect(nextDayCompact("2028-02-28")).toBe("20280229");
+    expect(escapeIcsText("A; B, C\\D\nE")).toBe("A\\; B\\, C\\\\D\\nE");
+
+    const longUtf8 = `DESCRIPTION:${"Rappel vaccinal\u202f: Diphtérie / tétanos / coqueluche (± polio) ".repeat(3)}`;
+    const folded = foldIcsLine(longUtf8);
+    const encoder = new TextEncoder();
+    for (const part of folded.split("\r\n")) {
+      expect(encoder.encode(part).length).toBeLessThanOrEqual(75);
+    }
+
+    const single = [{ id: "dtp", name: "Diphtheria / tetanus / pertussis (± polio)", nextDueDate: "2029-06-04", canton: "VD" }];
+    const ics = buildCalendarIcs(single, "en", "2026-12-05")!;
+    expect(ics.startsWith("BEGIN:VCALENDAR\r\n")).toBe(true);
+    expect(ics.endsWith("END:VCALENDAR\r\n")).toBe(true);
+    expect(ics).toContain("DTSTART;VALUE=DATE:20290604\r\n");
+    expect(ics).toContain("DTEND;VALUE=DATE:20290605\r\n");
+    expect(ics).toContain("UID:vacctracker-dtp-20290604@vacctracker.local\r\n");
+    expect(ics).toContain("TRIGGER:-P14D\r\n");
+    expect(ics).toContain("VaccTracker");
+    expect(calendarFilename(single, "en", "2026-12-05")).toBe("VaccTracker_Reminder_dtp_2029-06-04.ics");
+    expect(calendarFilename(single, "fr", "2026-12-05")).toBe("VaccTracker_Rappel_dtp_2029-06-04.ics");
+    expect(calendarFilename(single, "de", "2026-12-05")).toBe("VaccTracker_Erinnerung_dtp_2029-06-04.ics");
+
+    // Multi-event calendar combines all scheduled_future vaccines and rejects invalid dates
+    const multi = [
+      ...single,
+      { id: "fsme", name: "Tick-borne encephalitis (TBE)", nextDueDate: "2032-03-12", canton: "VD" },
+    ];
+    const multiIcs = buildCalendarIcs(multi, "fr", "2026-12-05")!;
+    expect(multiIcs.match(/BEGIN:VEVENT/g)).toHaveLength(2);
+    expect(calendarFilename(multi, "fr", "2026-12-05")).toBe("VaccTracker_Rappels_2026-12-05.ics");
+    expect(buildCalendarIcs([], "en")).toBeNull();
+    expect(buildCalendarIcs([{ id: "dtp", name: "DTP", nextDueDate: "2029-02-30" }], "en")).toBeNull();
+
+    // Only scheduled_future vaccines with valid ISO dates are extracted
+    const b5 = confirmAllEntries(demoSession("B5"));
+    b5.pharmacist_triage.is_pregnant = false;
+    b5.pharmacist_triage.is_immunocompromised = false;
+    b5.pharmacist_triage.has_autoimmune_disease = false;
+    b5.pharmacist_triage.has_chronic_condition = false;
+    b5.pharmacist_triage.has_severe_vaccine_allergy = false;
+    b5.pharmacist_triage.has_acute_severe_illness = false;
+    b5.pharmacist_triage.is_post_exposure = false;
+    b5.pharmacist_triage.lives_or_visits_fsme_risk_area = false;
+    b5.pharmacist_triage.close_contact_infant_under_6m = false;
+    b5.pharmacist_triage.has_confirmed_covid19_infection_last_six_months = false;
+    const b5Res = computeAnalysis(b5);
+    expect(scheduledReminderItems(b5Res.vaccines, "VD")).toEqual([
+      expect.objectContaining({ id: "dtp", nextDueDate: "2029-06-04", canton: "VD" }),
+    ]);
+  });
   it("blocks on an invalid birth date", () => {
     const p = demoSession("B1");
     p.vaccinations_extracted = p.vaccinations_extracted.map((v) => ({
@@ -680,6 +808,30 @@ describe("Automatic booklet status inference", () => {
     expect(b3Gaps.find((g) => g.code === "partial_dates")?.items).toContain("1968 · Tetanus");
     expect(b3Gaps.find((g) => g.code === "unverified_notes")?.items).toContain("1968 · Tetanus (lt. Pat.)");
     expect(b3Gaps.find((g) => g.code === "patient_notes")?.items).toEqual(["Penicillin"]);
+
+    // Localized booklet gaps localize standard notes/generic labels and never emit double parentheses like "((recopié))"
+    const b2Localized = demoSession("B2");
+    const b2EnGaps = getHistoryStatusDetails(b2Localized, "en");
+    expect(b2EnGaps.find((g) => g.code === "partial_dates")?.items).toEqual(["1977 · Tetanus booster"]);
+    expect(b2EnGaps.find((g) => g.code === "unverified_notes")?.items).toEqual([
+      "1977 · Tetanus booster (copied entry)",
+    ]);
+    const b2FrGaps = getHistoryStatusDetails(b2Localized, "fr");
+    expect(b2FrGaps.find((g) => g.code === "unverified_notes")?.items).toEqual([
+      "1977 · rappel Tétanos (recopié)",
+    ]);
+    const b2DeGaps = getHistoryStatusDetails(b2Localized, "de");
+    expect(b2DeGaps.find((g) => g.code === "unverified_notes")?.items).toEqual([
+      "1977 · Tetanus-Auffrischung (übertragen)",
+    ]);
+    const b2ItGaps = getHistoryStatusDetails(b2Localized, "it");
+    expect(b2ItGaps.find((g) => g.code === "unverified_notes")?.items).toEqual([
+      "1977 · richiamo Tetano (ricopiato)",
+    ]);
+    const b3EnGaps = getHistoryStatusDetails(b3, "en");
+    expect(b3EnGaps.find((g) => g.code === "unverified_notes")?.items).toEqual([
+      "1968 · Tetanus (self-reported)",
+    ]);
 
     const b1 = demoSession("B1");
     b1.vaccinations_extracted.find((r) => r.id === "vac_12")!.ignored = true;

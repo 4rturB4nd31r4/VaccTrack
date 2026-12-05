@@ -2,7 +2,7 @@
   "name": "vacctracker",
   "version": "1.0.0",
   "private": true,
-  "description": "VaccTracker — Swiss pharmacy vaccination verification workspace and API (GSK × START Hack League Zurich 2026)",
+  "description": "VaccTracker — On track with your health. Swiss pharmacy vaccination verification workspace and API (GSK × START Hack League Zurich 2026)",
   "scripts": {
     "dev": "next dev",
     "build": "next build --webpack",
@@ -12,7 +12,9 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "evidence:check": "node scripts/generate-evidence-pack.mjs --check",
-    "evidence:generate": "node scripts/generate-evidence-pack.mjs"
+    "evidence:generate": "node scripts/generate-evidence-pack.mjs",
+    "benchmark": "node scripts/benchmark.mjs",
+    "benchmark:live": "node scripts/benchmark.mjs --live"
   },
   "repository": {
     "type": "git",

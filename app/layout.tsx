@@ -3,7 +3,7 @@ import type { ReactNode } from "react";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "VaccTracker — Swiss pharmacy vaccination check",
+  title: "VaccTracker — On track with your health",
   description:
     "Read a vaccination booklet, review extraction, run clinical triage, and obtain canton-aware vaccination verdicts.",
   icons: {

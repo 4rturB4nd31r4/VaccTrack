@@ -1,5 +1,6 @@
 import type {
   HistoryStatus,
+  Lang,
   PharmacistTriage,
   VaccinationEntry,
   VaccineSessionPayload,
@@ -270,12 +271,63 @@ export interface HistoryGap {
   count: number;
 }
 
-function rowLabel(row: VaccinationEntry): string {
-  return [row.date_raw.trim(), row.vaccine_raw.trim()].filter(Boolean).join(" · ") || row.page_section;
+const LOCALE_INDEX: Record<Lang, 0 | 1 | 2 | 3> = { de: 0, fr: 1, en: 2, it: 3 };
+const pickLang = (lang: Lang, tuple: readonly [string, string, string, string]): string =>
+  tuple[LOCALE_INDEX[lang]];
+
+/** Strip matching outer parentheses so formatted "(note)" never produces "((note))". */
+function unwrapOuterParens(text: string): string {
+  let out = text.trim();
+  while (out.startsWith("(") && out.endsWith(")") && out.length > 2) {
+    out = out.slice(1, -1).trim();
+  }
+  return out;
+}
+
+/** Localize standard handwritten Swiss booklet caveat notes while leaving custom clinical text intact. */
+export function localizeBookletNote(note: string, lang: Lang): string {
+  const clean = unwrapOuterParens(note);
+  if (/^(?:recopi[ée]e?|abgeschrieben|übertragen|copied(?:\s+entry)?|ricopiat[oa])$/iu.test(clean)) {
+    return pickLang(lang, ["übertragen", "recopié", "copied entry", "ricopiato"]);
+  }
+  if (
+    /^(?:lt\.?\s*pat(?:ient(?:in)?)?\.?|laut\s+pat(?:ient(?:in)?)?|gem[aä]ss\s+pat(?:ient(?:in)?)?|(?:selon|d[’']apr[èe]s)\s+(?:(?:le|la)\s+)?patiente?|rapport[ée]e?\s+par\s+(?:(?:le|la)\s+)?patiente?|patient[- ]reported|self[- ]reported|riferito\s+dalla\s+persona)$/iu.test(
+      clean,
+    )
+  ) {
+    return pickLang(lang, ["lt. Patient/in", "selon la personne", "self-reported", "riferito dalla persona"]);
+  }
+  return clean;
+}
+
+/** Localize generic handwritten vaccine descriptors (never translating proprietary brand names). */
+export function localizeBookletVaccineLabel(vaccineRaw: string, lang: Lang): string {
+  const trimmed = vaccineRaw.trim();
+  if (/^(?:rappel\s+t[ée]tanos|tetanus[- ]?auffrischung|tetanus\s+booster|richiamo\s+tetano)$/iu.test(trimmed)) {
+    return pickLang(lang, ["Tetanus-Auffrischung", "rappel Tétanos", "Tetanus booster", "richiamo Tetano"]);
+  }
+  if (/^(?:tetanus|t[ée]tanos|tetano)$/iu.test(trimmed)) {
+    return pickLang(lang, ["Tetanus", "Tétanos", "Tetanus", "Tetano"]);
+  }
+  if (/^(?:diphtherie|dipht[ée]rie|diphtheria|difterite)$/iu.test(trimmed)) {
+    return pickLang(lang, ["Diphtherie", "Diphtérie", "Diphtheria", "Difterite"]);
+  }
+  if (/\((?:reise|voyage|travel|viaggio)\)$/iu.test(trimmed)) {
+    return trimmed.replace(
+      /\((?:reise|voyage|travel|viaggio)\)$/iu,
+      `(${pickLang(lang, ["Reise", "voyage", "travel", "viaggio"])})`,
+    );
+  }
+  return trimmed;
+}
+
+function rowLabel(row: VaccinationEntry, lang?: Lang): string {
+  const vaccineText = lang ? localizeBookletVaccineLabel(row.vaccine_raw, lang) : row.vaccine_raw.trim();
+  return [row.date_raw.trim(), vaccineText].filter(Boolean).join(" · ") || row.page_section;
 }
 
 /** Return concrete, actionable booklet gaps and notes explaining why booklet information is incomplete or needs clarification. */
-export function getHistoryStatusDetails(p: VaccineSessionPayload): HistoryGap[] {
+export function getHistoryStatusDetails(p: VaccineSessionPayload, lang?: Lang): HistoryGap[] {
   const gaps: HistoryGap[] = [];
   const activeRows = p.vaccinations_extracted.filter((row) => !row.ignored);
   const ignoredRows = p.vaccinations_extracted.filter((row) => row.ignored);
@@ -293,7 +345,7 @@ export function getHistoryStatusDetails(p: VaccineSessionPayload): HistoryGap[] 
   if (ignoredRows.length > 0 || p.has_ignored_entries) {
     gaps.push({
       code: "ignored_rows",
-      items: ignoredRows.map(rowLabel),
+      items: ignoredRows.map((row) => rowLabel(row, lang)),
       count: ignoredRows.length || 1,
     });
   }
@@ -303,7 +355,7 @@ export function getHistoryStatusDetails(p: VaccineSessionPayload): HistoryGap[] 
   if (partialRows.length > 0) {
     gaps.push({
       code: "partial_dates",
-      items: partialRows.map(rowLabel),
+      items: partialRows.map((row) => rowLabel(row, lang)),
       count: partialRows.length,
     });
   }
@@ -313,7 +365,7 @@ export function getHistoryStatusDetails(p: VaccineSessionPayload): HistoryGap[] 
   if (unmappedRows.length > 0) {
     gaps.push({
       code: "unmapped_vaccines",
-      items: unmappedRows.map(rowLabel),
+      items: unmappedRows.map((row) => rowLabel(row, lang)),
       count: unmappedRows.length,
     });
   }
@@ -321,7 +373,12 @@ export function getHistoryStatusDetails(p: VaccineSessionPayload): HistoryGap[] 
   if (notedRows.length > 0) {
     gaps.push({
       code: "unverified_notes",
-      items: notedRows.map((row) => `${rowLabel(row)} (${row.notes!.trim()})`),
+      items: notedRows.map((row) => {
+        const noteText = lang
+          ? localizeBookletNote(row.notes!, lang)
+          : unwrapOuterParens(row.notes!);
+        return `${rowLabel(row, lang)} (${noteText})`;
+      }),
       count: notedRows.length,
     });
   }

@@ -34,7 +34,9 @@ export function AppHeader() {
         <Logo className="size-8 shrink-0" />
         <div className="min-w-0 flex-1">
           <p className="truncate font-semibold leading-tight">{t.appName}</p>
-          <p className="truncate text-xs text-muted-foreground">{t.tagline}</p>
+          <p lang="en" className="truncate text-xs text-muted-foreground">
+            {t.tagline}
+          </p>
         </div>
         <span className="hidden rounded-md bg-muted px-2 py-1 text-xs sm:inline">
           {t.today}{" "}

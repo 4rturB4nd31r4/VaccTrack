@@ -63,6 +63,7 @@ describe("VaccTrackerApp UI flow", () => {
   it("renders the start screen with reference date 05.12.2026, single manual-entry button, Team Amazon.ia footer, and no OpenAI mention", () => {
     render(<VaccTrackerApp />);
     expect(screen.getByText("VaccTracker")).toBeInTheDocument();
+    expect(screen.getByText("On track with your health")).toBeInTheDocument();
     expect(screen.getByText("05.12.2026")).toBeInTheDocument();
     expect(screen.getByText("Impfausweis hinzufügen")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: DICTS.de.manual })).toBeInTheDocument();
@@ -152,7 +153,7 @@ describe("VaccTrackerApp UI flow", () => {
     expect(screen.getByText("BE")).toBeInTheDocument();
     const statusBanner = screen.getByRole("status");
     expect(statusBanner.textContent).toContain("1968 · Tetanus");
-    expect(statusBanner.textContent).toContain("lt. Pat.");
+    expect(statusBanner.textContent).toContain("lt. Patient/in");
     expect(statusBanner.textContent).toContain("Penicillin");
 
     // Return to triage, update triage, and analyse the updated snapshot.
@@ -996,6 +997,12 @@ describe("VaccTrackerApp UI flow", () => {
     fireEvent.click(screen.getByRole("button", { name: copyFr.evaluate }));
 
     const hzCard = await screen.findByRole("article", { name: VACCINE_NAMES.herpes_zoster.fr });
+
+    // Verify B2 booklet status banner uses singular grammar, localized note/label, and zero double parentheses
+    const statusBanner = screen.getByRole("status");
+    expect(statusBanner.textContent).toContain("Date vaccinale incomplète (1)");
+    expect(statusBanner.textContent).toContain("1977 · rappel Tétanos (recopié)");
+    expect(statusBanner.textContent).not.toContain("((");
     fireEvent.click(within(hzCard).getByRole("button", { name: copyFr.sources }));
 
     expect(within(hzCard).getByText("Plan de vaccination suisse 2026 (OFSP / CFV)")).toBeInTheDocument();
@@ -1053,7 +1060,7 @@ describe("VaccTrackerApp UI flow", () => {
     expect(within(dtpCard).getByText(/Nur Folgeimpfungen in der Apotheke/)).toBeInTheDocument();
 
     const meningoCard = screen.getByRole("article", { name: VACCINE_NAMES.meningococcal.de }) as HTMLElement;
-    expect(within(meningoCard).getByText(/Aktion erforderlich/)).toBeInTheDocument();
+    expect(within(meningoCard).getByText(/Nachholen nötig/)).toBeInTheDocument();
     expect(within(meningoCard).getByText("Sofort")).toBeInTheDocument();
   });
 
@@ -1101,19 +1108,47 @@ describe("VaccTrackerApp UI flow", () => {
     fireEvent.click(within(dtpCard).getByRole("button", { name: copy.showCalc }));
     expect(within(dtpCard).getAllByText("04.06.2029").length).toBeGreaterThanOrEqual(2);
 
-    // Switch to Patient view: displays summary badges, Next due pills, patient footer, and zero raw URLs
-    fireEvent.click(screen.getByRole("button", { name: copy.showPatient }));
-    const patientHeading = await screen.findByRole("heading", { level: 1, name: copy.appName });
-    const reportArticle = patientHeading.closest("article")!;
-    const planning = within(reportArticle).getByRole("region", { name: "Impfungen gemeinsam planen" });
-    expect(planning.closest(".no-print")).toBeNull();
-    expect(reportArticle.textContent).toContain(copy.patientReportTitle);
-    expect(reportArticle.textContent).toContain(copy.patientReportFooter);
-    expect(reportArticle.textContent).not.toContain("Sprachhilfe");
-    expect(reportArticle.textContent).not.toMatch(/https?:\/\//);
-    expect(document.title).toBe("VaccTracker_Impfuebersicht_VD_2026-12-05");
+    // Switch to Patient view: displays summary badges, Next due pills, co-administration table, patient footer, .ics reminder button, and zero raw URLs
+    const createdBlobs: Blob[] = [];
+    const origCreateObjectUrl = URL.createObjectURL;
+    const origRevokeObjectUrl = URL.revokeObjectURL;
+    const origAnchorClick = HTMLAnchorElement.prototype.click;
+    const downloadClicks: { download: string; href: string }[] = [];
+    URL.createObjectURL = vi.fn((blob: Blob) => {
+      createdBlobs.push(blob);
+      return "blob:vacctracker-ics";
+    });
+    URL.revokeObjectURL = vi.fn();
+    HTMLAnchorElement.prototype.click = function clickSpy(this: HTMLAnchorElement) {
+      downloadClicks.push({ download: this.download, href: this.href });
+    };
+    try {
+      fireEvent.click(screen.getByRole("button", { name: copy.showPatient }));
+      const patientHeading = await screen.findByRole("heading", { level: 1, name: copy.appName });
+      const reportArticle = patientHeading.closest("article")!;
+      const planning = within(reportArticle).getByRole("region", { name: "Impfungen gemeinsam planen" });
+      expect(planning.closest(".no-print")).toBeNull();
+      expect(reportArticle.textContent).toContain(copy.patientReportTitle);
+      expect(reportArticle.textContent).toContain(copy.patientReportFooter);
+      expect(reportArticle.textContent).not.toContain("Sprachhilfe");
+      expect(reportArticle.textContent).not.toMatch(/https?:\/\//);
+      expect(document.title).toBe("VaccTracker_Impfuebersicht_VD_2026-12-05");
 
-    // Check B3 patient report specifics: RSV self-pay pill + sentence, no duplicate source on unknown cards, print-safe Action icon
+      // B5 has a scheduled_future DTP dose on 04.06.2029 -> clicking Add reminder (.ics) exports a valid .ics file
+      const icsBtn = within(reportArticle).getByRole("button", { name: copy.addToCalendar });
+      fireEvent.click(icsBtn);
+      expect(downloadClicks).toEqual([
+        { download: "VaccTracker_Erinnerung_dtp_2029-06-04.ics", href: "blob:vacctracker-ics" },
+      ]);
+      expect(createdBlobs).toHaveLength(1);
+      expect(createdBlobs[0]!.type).toBe("text/calendar;charset=utf-8");
+    } finally {
+      URL.createObjectURL = origCreateObjectUrl;
+      URL.revokeObjectURL = origRevokeObjectUrl;
+      HTMLAnchorElement.prototype.click = origAnchorClick;
+    }
+
+    // Check B3 patient report specifics: granular badges (Booster due / Catch-up needed / Information missing / Up to date / Not needed now), RSV self-pay, no duplicate source, print-safe icon
     fireEvent.click(screen.getByRole("button", { name: copy.newSession }));
     fireEvent.click(await screen.findByRole("button", { name: copy.newSession }));
     const headerLang = screen.getByRole("group", { name: copy.interface });
@@ -1139,24 +1174,39 @@ describe("VaccTrackerApp UI flow", () => {
     fireEvent.click(nextBtnEn);
     fireEvent.click(await screen.findByRole("button", { name: enCopy.allNo }));
     fireEvent.click(screen.getByRole("button", { name: enCopy.evaluate }));
-    fireEvent.click(await screen.findByRole("button", { name: enCopy.showPatient }));
+
+    // Pharmacist verdict view displays granular badges: Booster due (Influenza), Catch-up needed (RSV), Not indicated (TBE), Information missing (DTP)
+    const fluVerdict = await screen.findByRole("article", { name: VACCINE_NAMES.influenza.en });
+    expect(within(fluVerdict).getByText("Booster due")).toBeInTheDocument();
+    const rsvVerdict = screen.getByRole("article", { name: VACCINE_NAMES.rsv.en });
+    expect(within(rsvVerdict).getByText("Catch-up needed")).toBeInTheDocument();
+    const tbeVerdict = screen.getByRole("article", { name: VACCINE_NAMES.fsme.en });
+    expect(within(tbeVerdict).getByText("Not indicated")).toBeInTheDocument();
+    const dtpVerdict = screen.getByRole("article", { name: VACCINE_NAMES.dt_dtpa.en });
+    expect(within(dtpVerdict).getByText("Information missing")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: enCopy.showPatient }));
 
     const enArticle = (await screen.findByRole("heading", { level: 1, name: enCopy.appName })).closest("article")!;
     expect(document.title).toBe("VaccTracker_Summary_BE_2026-12-05");
+    const fluPatientCard = within(enArticle).getByRole("heading", { level: 2, name: "Influenza" }).parentElement!;
+    expect(fluPatientCard.textContent).toContain("Booster due");
     const rsvHeading = within(enArticle).getByRole("heading", { level: 2, name: "RSV" });
     const rsvCard = rsvHeading.parentElement!;
+    expect(rsvCard.textContent).toContain("Catch-up needed");
     expect(rsvCard.textContent).toContain(enCopy.selfPay);
     expect(rsvCard.textContent).toMatch(/does not currently cover/i);
     expect(rsvCard.textContent).not.toContain(enCopy.okpNotConfirmedShort);
     // Print-safe Action icon keeps dark-on-tint print styling so it never vanishes on print
     expect(rsvCard.querySelector(".print\\:text-primary")).not.toBeNull();
 
-    // Unknown DTP card displays the Reference link once in the footer without repeating "(source: ...)" in the body
+    // Unknown DTP card displays "Information missing" and the Reference link once in the footer without repeating "(source: ...)" in the body
     const dtpHeading = within(enArticle).getByRole("heading", {
       level: 2,
       name: VACCINE_NAMES.dt_dtpa.en,
     });
     const dtpPatientCard = dtpHeading.parentElement!;
+    expect(dtpPatientCard.textContent).toContain("Information missing");
     expect(dtpPatientCard.textContent).toContain(`${enCopy.openSource}:`);
     expect(dtpPatientCard.textContent).not.toMatch(/\(source:/i);
 

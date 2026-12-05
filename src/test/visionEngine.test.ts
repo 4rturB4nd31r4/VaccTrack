@@ -52,7 +52,7 @@ describe("OpenAI vision transport", () => {
     vi.stubGlobal("fetch", fetchMock);
     const engine = new HttpVisionEngine({ apiUrl: openAI, model, apiKey });
     await expect(engine.transcribe(Buffer.from([0xff, 0xd8, 0xff]), "image/jpeg"))
-      .rejects.toThrow(/imagens fictícias originais/);
+      .rejects.toThrow(/original fictional/);
     expect(fetchMock).not.toHaveBeenCalled();
   });
 

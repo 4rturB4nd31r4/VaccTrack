@@ -23,7 +23,12 @@ import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/
 import { Button } from "@/components/ui/button";
 import { MasonryGrid } from "@/components/MasonryGrid";
 import { useSession } from "@/state/useSessionStore";
-import { analysisStatusLabel, analysisText, isExplicitlySelfPay } from "@/lib/analysis-copy";
+import {
+  analysisText,
+  granularStatusLabel,
+  isExplicitlySelfPay,
+  resolveGranularStatus,
+} from "@/lib/analysis-copy";
 import { usingMock } from "@/lib/api";
 import { fmt } from "@/lib/i18n";
 import { getHistoryStatusDetails, inferHistoryStatus, type HistoryGap } from "@/lib/review";
@@ -86,11 +91,10 @@ function Card({ vaccine }: { vaccine: AnalysisVaccine }) {
       ),
   );
 
-  const isAction =
-    vaccine.status === "action_needed" ||
-    vaccine.status === "booster_due" ||
-    vaccine.status === "catch_up_needed";
-  const isUnknown = vaccine.status === "unknown" || vaccine.status === "info_missing";
+  const granular = resolveGranularStatus(vaccine, lang);
+  const isAction = granular === "booster_due" || granular === "catch_up_needed";
+  const isUnknown = granular === "information_missing";
+  const isNotIndicated = granular === "not_indicated";
 
   const cardBorder = isAction
     ? "border-primary/25 hover:border-primary/45"
@@ -108,7 +112,9 @@ function Card({ vaccine }: { vaccine: AnalysisVaccine }) {
     ? "border-primary/20 bg-accent text-accent-foreground"
     : isUnknown
       ? "border-warning/35 bg-warning-soft text-foreground/85"
-      : "border-success/20 bg-success-soft text-success";
+      : isNotIndicated
+        ? "border-border bg-secondary text-muted-foreground"
+        : "border-success/20 bg-success-soft text-success";
 
   const nextDuePill =
     vaccine.decision.code === "due_now"
@@ -177,7 +183,7 @@ function Card({ vaccine }: { vaccine: AnalysisVaccine }) {
             statusPill,
           )}
         >
-          {analysisStatusLabel(lang, vaccine.status)}
+          {granularStatusLabel(lang, granular, "pharmacist")}
         </span>
       </div>
 
@@ -478,11 +484,17 @@ export function VerdictDashboard() {
       )}
       {(() => {
         const historyStatus = inferHistoryStatus(payload);
-        const gaps = getHistoryStatusDetails(payload);
+        const gaps = getHistoryStatusDetails(payload, evaluation.language);
         const describeGap = (gap: HistoryGap): string => {
           const items = gap.items.join(", ");
           if (gap.code === "ignored_rows" && gap.items.length === 0) {
             return t.gap_ignored_rows_generic;
+          }
+          if (gap.count === 1) {
+            if (gap.code === "ignored_rows") return fmt(t.gap_ignored_rows_one, { items });
+            if (gap.code === "partial_dates") return fmt(t.gap_partial_dates_one, { items });
+            if (gap.code === "unmapped_vaccines") return fmt(t.gap_unmapped_vaccines_one, { items });
+            if (gap.code === "unverified_notes") return fmt(t.gap_unverified_notes_one, { items });
           }
           return fmt(t[`gap_${gap.code}`], { n: gap.count, items });
         };
