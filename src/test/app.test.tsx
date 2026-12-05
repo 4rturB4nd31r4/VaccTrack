@@ -225,7 +225,7 @@ describe("VaccineNavigatorApp UI flow", () => {
     expect(allergiesBox?.className).not.toContain("border-info");
   });
 
-  it("highlights the corresponding right-panel row, patient textbox, or bonus tab when clicking orange, green, blue, or red booklet regions", async () => {
+  it("renders all extracted vaccines in a single list without tabs and highlights rows or patient textboxes when clicking booklet regions", async () => {
     const qc = new QueryClient();
     const Wrapper = () => {
       const { load, setActivePage } = useSession();
@@ -270,8 +270,10 @@ describe("VaccineNavigatorApp UI flow", () => {
       </QueryClientProvider>,
     );
 
-    // 1. Click orange needs_review vaccine box (vac_01) -> highlights vac_01 row on right panel
+    // 1. Single unified table (no tablist) includes both core and non-core vaccines (e.g. MMR-II)
     const orangeVacBox = await screen.findByRole("button", { name: "16.6.92 · DiTePer + Polio" });
+    expect(screen.queryByRole("tablist")).not.toBeInTheDocument();
+    expect(document.getElementById("panel-vac_08")).not.toBeNull();
     fireEvent.mouseDown(orangeVacBox, { clientX: 10, clientY: 10 });
     fireEvent.click(orangeVacBox, { clientX: 10, clientY: 10 });
     expect(document.getElementById("panel-vac_01")?.className).toContain("bg-info-soft");
@@ -323,13 +325,11 @@ describe("VaccineNavigatorApp UI flow", () => {
     fireEvent.click(redBox, { clientX: 10, clientY: 10 });
     expect(document.getElementById("panel-vac_12")?.className).toContain("bg-info-soft");
 
-    // 7. Click green bonus-vaccine box (vac_08, MMR-II) -> switches to "Other vaccines" tab and highlights row
+    // 7. Click green non-core vaccine box (vac_08, MMR-II) -> highlights row directly in the unified table
     const bonusBox = screen.getByRole("button", { name: "28.5.93 · MMR-II" });
     fireEvent.mouseDown(bonusBox, { clientX: 10, clientY: 10 });
     fireEvent.click(bonusBox, { clientX: 10, clientY: 10 });
-    await waitFor(() => {
-      expect(document.getElementById("panel-vac_08")?.className).toContain("bg-info-soft");
-    });
+    expect(document.getElementById("panel-vac_08")?.className).toContain("bg-info-soft");
   });
 
   it("computes a fit zoom scale that keeps the entire clicked region inside the viewport", () => {

@@ -7,7 +7,7 @@ Pharmacy-counter decision support for Swiss pharmacists (**GSK × START Hack Lea
 - **Fixed reference date ("today"):** `2026-12-05`
 - **Official data freeze:** `2026-12-02` (`GSK_Data_Pack/`)
 - **Vaccines evaluated (8):** `influenza`, `covid19`, `fsme`, `herpes_zoster`, `dt_dtpa`, `pneumococcal`, `meningococcal`, `rsv`
-- **Bonus booklet vaccines** (MMR, Hepatitis A/B, HPV, travel vaccines): extracted with `in_core_scope: false` and shown in a secondary tab.
+- **Additional booklet vaccines** (MMR, Hepatitis A/B, HPV, travel vaccines): extracted and displayed alongside the evaluated vaccines in a single unified vaccinations list.
 
 ## Local setup
 
@@ -32,7 +32,7 @@ VISION_OCR_API_KEY=
 With OpenAI, the server checks every image against the SHA-256 hashes of the original fictional JPEGs before sending a batch. Use these files externally only when the pack owner has authorized that use. For a local model, set `VISION_OCR_API_URL=http://127.0.0.1:8080/v1/chat/completions`, set the local model ID and leave the key blank if the service requires no authentication. Local OCR also supports photos of the fictional pages with explicit confirmation. Requests include `store: false`.
 
 1. For live OCR, confirm that the pages contain only fictional data and upload pages from `GSK_Data_Pack/03_Vaccination_booklets`, or photograph a printed sample when using local OCR. Local OCR accepts JPEG and PNG files; OpenAI accepts the 12 original JPEGs only. For temporary UI/UX testing without calling the backend, use **Read a sample booklet (mock)** directly from the start screen to load prepared local mock data and run the mock evaluation engine.
-2. Compare the extracted rows with the side-by-side images. Clicking a patient field or table row pans and zooms the booklet image to its bounding box; conversely, hovering any mapped booklet region (including unhighlighted fields and rows as well as orange `needs_review`, green `verified`, red `unverifiable`, and blue active overlays) previews it in blue on both panels, and clicking it pans and zooms the booklet to show the entirety of the region while highlighting and scrolling to the corresponding textbox, vaccine row (automatically switching between core and bonus vaccine tabs), or verdict card on the right panel. Correct, confirm or ignore marked entries, select the **pharmacy's** canton, and complete the relevant triage.
+2. Compare the extracted rows with the side-by-side images. All extracted vaccinations appear in a single unified list. Clicking a patient field or table row pans and zooms the booklet image to its bounding box; conversely, hovering any mapped booklet region (including unhighlighted fields and rows as well as orange `needs_review`, green `verified`, red `unverifiable`, and blue active overlays) previews it in blue on both panels, and clicking it pans and zooms the booklet to show the entirety of the region while highlighting and scrolling to the corresponding textbox, vaccine row, or verdict card on the right panel. Correct, confirm or ignore marked entries, select the **pharmacy's** canton, and complete the relevant triage.
 3. Run the evaluation, open the calculation and source panels, and select **Show to patient** for a printable summary. The interface and patient language can be set independently.
 4. For a production smoke test, start the built app from the repository root.
 

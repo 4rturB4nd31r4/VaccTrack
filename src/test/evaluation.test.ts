@@ -23,7 +23,7 @@ function session(canton = "ZH"): VaccineSessionPayload {
 
 function dose(id: string, date: string, name: string, mapped_antigens: string[]): VaccinationEntry {
   return {
-    id, source: "manual", in_core_scope: true, page_section: "", date_raw: date,
+    id, source: "manual", page_section: "", date_raw: date,
     date_parsed: date, date_month: Number(date.slice(5, 7)), date_year: Number(date.slice(0, 4)),
     date_precision: "full", vaccine_raw: name, mapped_antigens, lot_number: null,
     has_official_stamp: false, notes: null, confidence: 1,

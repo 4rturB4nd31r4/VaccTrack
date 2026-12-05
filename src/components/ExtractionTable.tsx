@@ -17,7 +17,6 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { useSession } from "@/state/useSessionStore";
 import type { ExtractedField, VaccinationEntry } from "@/types/contract";
@@ -297,14 +296,12 @@ function Row({ v, dup }: { v: VaccinationEntry; dup: VaccinationEntry | undefine
           onClick={(e) => e.stopPropagation()}
           onChange={(e) => {
             const nextLabel = e.target.value;
-            const inferred = inferAntigensFromLabel(nextLabel);
             update({
               vaccine_raw: nextLabel,
               verified_by_pharmacist: false,
               read_status: "needs_review",
               needs_review: true,
-              mapped_antigens: inferred?.mapped_antigens ?? [],
-              in_core_scope: inferred?.in_core_scope ?? true,
+              mapped_antigens: inferAntigensFromLabel(nextLabel) ?? [],
             });
           }}
           className="h-8 bg-card text-sm"
@@ -557,19 +554,14 @@ function RowsTable({ rows }: { rows: VaccinationEntry[] }) {
 
 export function ExtractionTable() {
   const { t, appLang, payload, setPayload, selectedId, selectionOrigin, selectionSeq } = useSession();
-  const [tab, setTab] = useState<"core" | "other">("core");
   const rows = payload.vaccinations_extracted;
   const warnings = payload.extraction_warning_codes?.map((code) => OCR_COPY[appLang][code])
     ?? payload.extraction_warnings ?? [];
-  const core = rows.filter((r) => r.in_core_scope);
-  const other = rows.filter((r) => !r.in_core_scope);
 
   useEffect(() => {
     if (selectionOrigin !== "booklet" || !selectedId) return;
     const match = rows.find((r) => r.id === selectedId);
     if (!match) return;
-    const targetTab = match.in_core_scope ? "core" : "other";
-    setTab(targetTab);
     const frame = window.requestAnimationFrame(() => {
       document.getElementById(`panel-${match.id}`)?.scrollIntoView?.({
         behavior: "smooth",
@@ -586,7 +578,6 @@ export function ExtractionTable() {
         {
           id: `man_${crypto.randomUUID()}`,
           source: "manual",
-          in_core_scope: true,
           page_section: "—",
           date_raw: "",
           date_parsed: null,
@@ -614,29 +605,18 @@ export function ExtractionTable() {
           {warnings.map((warning) => <li key={warning}>{warning}</li>)}
         </ul>
       )}
-      <Tabs value={tab} onValueChange={(next) => setTab(next === "other" ? "other" : "core")}>
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <TabsList>
-            <TabsTrigger value="core">
-              {t.vaccinations}{" "}
-              <span className="ml-1 font-mono text-xs text-muted-foreground">{core.length}</span>
-            </TabsTrigger>
-            <TabsTrigger value="other">
-              {t.otherVaccines}{" "}
-              <span className="ml-1 font-mono text-xs text-muted-foreground">{other.length}</span>
-            </TabsTrigger>
-          </TabsList>
-          <Button size="sm" variant="outline" onClick={addRow}>
-            <Plus /> {t.addRow}
-          </Button>
-        </div>
-        <TabsContent value="core">
-          <RowsTable rows={core} />
-        </TabsContent>
-        <TabsContent value="other">
-          <RowsTable rows={other} />
-        </TabsContent>
-      </Tabs>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="flex items-center gap-2 text-sm font-semibold uppercase tracking-wide text-muted-foreground">
+          {t.vaccinations}
+          <span className="rounded bg-secondary px-1.5 py-0.5 font-mono text-xs text-foreground">
+            {rows.length}
+          </span>
+        </h2>
+        <Button size="sm" variant="outline" onClick={addRow}>
+          <Plus /> {t.addRow}
+        </Button>
+      </div>
+      <RowsTable rows={rows} />
     </section>
   );
 }

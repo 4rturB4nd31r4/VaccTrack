@@ -72,7 +72,6 @@ export const sessionSchema = z.object({
   vaccinations_extracted: z.array(z.object({
     id: z.string().min(1).max(120),
     source: z.enum(["ocr", "manual"]),
-    in_core_scope: z.boolean(),
     page_section: text,
     date_raw: text,
     date_parsed: date.nullable(),

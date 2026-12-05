@@ -1,21 +1,6 @@
 // Client-side helper mapping Swiss vaccine brand names and generic labels to canonical contract antigen codes.
 // Brand names are used exclusively to interpret booklet inputs; outputs remain strictly brand-neutral.
 
-const CORE_ANTIGENS = new Set([
-  "d",
-  "T",
-  "pa",
-  "IPV",
-  "FSME",
-  "COVID19",
-  "INFLUENZA",
-  "HZ",
-  "PNEUMO",
-  "MEN_ACWY",
-  "MEN_B",
-  "RSV",
-]);
-
 const ALIAS_GROUPS: [readonly string[], readonly string[]][] = [
   [["d", "T"], ["dT", "Td", "DiTe", "Td-pur", "Diphtérie-Tétanos", "Diphtherie-Tetanus"]],
   [["d", "T", "IPV"], ["Revaxis", "dT-IPV", "Td-IPV", "DiTe Polio"]],
@@ -150,16 +135,9 @@ const ALIAS_MAP = new Map<string, readonly string[]>(
   ),
 );
 
-export function inferAntigensFromLabel(raw: string): {
-  mapped_antigens: string[];
-  in_core_scope: boolean;
-} | null {
+export function inferAntigensFromLabel(raw: string): string[] | null {
   const key = normalizeKey(raw);
   if (!key) return null;
   const hit = ALIAS_MAP.get(key);
-  if (!hit) return null;
-  return {
-    mapped_antigens: [...hit],
-    in_core_scope: hit.some((a) => CORE_ANTIGENS.has(a)),
-  };
+  return hit ? [...hit] : null;
 }
