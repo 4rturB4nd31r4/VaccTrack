@@ -25,7 +25,6 @@ function DemoHarness({ id }: { id: "B1" | "B2" | "B3" | "B4" | "B5" }) {
   useEffect(() => {
     const s = demoSession(id);
     s.session_context.app_language = "en";
-    s.session_context.patient_language = "en";
     s.vaccinations_extracted = s.vaccinations_extracted.map((v) => ({
       ...v,
       verified_by_pharmacist: true,
@@ -92,7 +91,7 @@ describe("VaccineNavigatorApp UI flow", () => {
     expect(await screen.findByText("67")).toBeInTheDocument();
     expect(screen.getByText(copy.mockNote)).toBeInTheDocument();
 
-    // Switch to Patient Mode locally
+    // Switch to Patient Mode locally and verify dynamic report language switching & printing
     fireEvent.click(screen.getByRole("button", { name: copy.showPatient }));
     expect(await screen.findByRole("heading", { level: 1 })).toHaveTextContent(copy.appName);
     expect(fetcher).not.toHaveBeenCalled();
@@ -230,7 +229,6 @@ describe("VaccineNavigatorApp UI flow", () => {
       useEffect(() => {
         const s = demoSession("B1");
         s.session_context.app_language = "en";
-        s.session_context.patient_language = "en";
         // Make vac_02 green (confirmed) and vac_08 (bonus MMR-II on page 1) green, keep vac_01 orange (needs_review) and vac_12 red (unverifiable)
         s.vaccinations_extracted = s.vaccinations_extracted.map((v) =>
           v.id === "vac_02" || v.id === "vac_08" ? { ...v, verified_by_pharmacist: true } : v,
@@ -533,5 +531,59 @@ describe("VaccineNavigatorApp UI flow", () => {
     fireEvent.click(within(boostrixRow).getByRole("button", { name: copy.ignore }));
     expect(boostrixRow.className).not.toContain("bg-info-soft");
     expect(document.getElementById("box-b4_vac_06")).toBeNull();
+  });
+
+  it("removes Booklet status and Patient language selectors, displays inferred booklet status on verdict, and dynamically switches and prints the patient report via the header language toggle", async () => {
+    const printSpy = vi.fn(() => {
+      // During print(), document lang & title must match the active header language
+      expect(document.documentElement.lang).toBe("it");
+      expect(document.title).toBe(DICTS.it.appName);
+    });
+    vi.stubGlobal("print", printSpy);
+
+    const copyDe = DICTS.de;
+    const copyFr = DICTS.fr;
+    const copyIt = DICTS.it;
+    render(<VaccineNavigatorApp />);
+
+    // Load B5 mock (complete full-date booklet)
+    const sampleBtn = screen.getByRole("button", { name: copyDe.loadSample });
+    fireEvent.keyDown(sampleBtn, { key: "ArrowDown" });
+    fireEvent.click(await screen.findByRole("menuitem", { name: "B5 · VD" }));
+    await screen.findByDisplayValue("Bexsero");
+
+    // Quick triage must NOT contain manual Booklet status or any secondary language toggle
+    expect(screen.queryByText(copyDe.history)).not.toBeInTheDocument();
+    expect(screen.getAllByRole("group")).toHaveLength(1);
+
+    // Confirm all & evaluate -> Verdict displays inferred "Full booklet" status
+    fireEvent.click(screen.getByRole("button", { name: copyDe.confirmAll }));
+    fireEvent.click(screen.getByRole("button", { name: copyDe.evaluate }));
+    expect(await screen.findByText(new RegExp(copyDe.hist_from_booklet))).toBeInTheDocument();
+    expect(screen.getByText(copyDe.hist_desc_from_booklet)).toBeInTheDocument();
+
+    // Open Patient Mode -> only the header language toggle exists, no Patient language toggle
+    fireEvent.click(screen.getByRole("button", { name: copyDe.showPatient }));
+    const heading = await screen.findByRole("heading", { level: 1 });
+    expect(heading).toHaveTextContent(copyDe.appName);
+    expect(heading.closest("article")).toHaveAttribute("lang", "de");
+    expect(screen.getAllByRole("group")).toHaveLength(1);
+
+    // Switch general header language to French -> fixed UI AND patient report both switch to French
+    const headerLangGroup = screen.getByRole("group", { name: copyDe.interface });
+    fireEvent.click(within(headerLangGroup).getByRole("button", { name: "fr" }));
+    expect(await screen.findByRole("button", { name: copyFr.print })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { level: 1, name: copyFr.appName })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 1 }).closest("article")).toHaveAttribute("lang", "fr");
+
+    // Switch general header language to Italian -> fixed UI AND patient report both switch to Italian
+    fireEvent.click(within(headerLangGroup).getByRole("button", { name: "it" }));
+    expect(await screen.findByRole("button", { name: copyIt.print })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { level: 1, name: copyIt.appName })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 1 }).closest("article")).toHaveAttribute("lang", "it");
+
+    // Print prints in the active header language (Italian)
+    fireEvent.click(screen.getByRole("button", { name: copyIt.print }));
+    expect(printSpy).toHaveBeenCalledTimes(1);
   });
 });

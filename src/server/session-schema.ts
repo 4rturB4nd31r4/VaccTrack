@@ -37,7 +37,6 @@ export const sessionSchema = z.object({
     reference_date: z.literal(REFERENCE_DATE),
     pharmacy_canton: cantonSchema,
     app_language: languageSchema,
-    patient_language: languageSchema,
     requested_vaccines: z.array(z.enum(CORE_VACCINES)).min(1).max(CORE_VACCINES.length),
   }),
   booklet_pages: z.array(z.object({
@@ -61,7 +60,6 @@ export const sessionSchema = z.object({
     lives_or_visits_fsme_risk_area: tristate,
     close_contact_infant_under_6m: tristate,
     has_confirmed_covid19_infection_last_six_months: tristate.optional(),
-    history_status: z.enum(["from_booklet", "partial_booklet", "unknown_no_booklet"]),
   }),
   patient_extracted: z.object({
     birth_date: field.extend({ value: date.nullable() }),
@@ -90,6 +88,7 @@ export const sessionSchema = z.object({
     review_note: text.optional(),
   }).refine((row) => (row.date_precision === "full") === (row.date_parsed !== null)))
     .max(300),
+  has_ignored_entries: z.boolean().optional(),
   extraction_warnings: z.array(text).max(100).optional(),
   extraction_warning_codes: z.array(z.enum(["page", "noDoses", "birth"])).max(100).optional(),
 }) satisfies z.ZodType<VaccineSessionPayload>;

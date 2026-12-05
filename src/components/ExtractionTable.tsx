@@ -26,6 +26,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { READ_LABELS, fmt } from "@/lib/i18n";
 import { OCR_COPY } from "@/lib/ocrCopy";
 import { confirmAllEntries, hasUnconfirmedEntries, isRowConfirmable, rowBlocks } from "@/lib/review";
+import { createManualRow } from "@/lib/session";
 import { inferAntigensFromLabel } from "@/lib/vaccineMap";
 import { cn } from "@/lib/utils";
 
@@ -591,30 +592,7 @@ export function ExtractionTable() {
   const addRow = () =>
     setPayload((p) => ({
       ...p,
-      vaccinations_extracted: [
-        ...p.vaccinations_extracted,
-        {
-          id: `man_${crypto.randomUUID()}`,
-          source: "manual",
-          page_section: "—",
-          date_raw: "",
-          date_parsed: null,
-          date_year: null,
-          date_month: null,
-          date_precision: "illegible",
-          vaccine_raw: "",
-          mapped_antigens: [],
-          lot_number: null,
-          has_official_stamp: false,
-          notes: null,
-          confidence: 1,
-          read_status: "needs_review",
-          needs_review: true,
-          verified_by_pharmacist: false,
-          source_region: null,
-          field_regions: null,
-        },
-      ],
+      vaccinations_extracted: [...p.vaccinations_extracted, createManualRow()],
     }));
   return (
     <section className="space-y-2">

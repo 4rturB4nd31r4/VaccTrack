@@ -1,12 +1,13 @@
 import { CANTONS, type CantonRule } from "@/lib/cantons";
 import { ageOn, formatSwissDate, parseSwissDate } from "@/lib/dates";
 import { DICTS, VACCINE_NAMES } from "@/lib/i18n";
+import { inferHistoryStatus, isHistoryIncomplete } from "@/lib/review";
 import type {
-  EvaluationResponse, FollowUpQuestion, Lang, PharmacistTriage, PharmacyPermission, TriageBoolField,
-  VaccinationEntry, VaccineAssessment, VaccineKey, VaccineSessionPayload,
+  EvaluationResponse, FollowUpQuestion, HistoryStatus, Lang, PharmacistTriage, PharmacyPermission,
+  TriageBoolField, VaccinationEntry, VaccineAssessment, VaccineKey, VaccineSessionPayload,
 } from "@/types/contract";
 import { assessClinical, matchesVaccine, result, type ClinicalResult } from "./rules-clinical";
-import { makePatientExplainer, say, type Message } from "./rules-copy";
+import { makePatientExplainers, say, type Message } from "./rules-copy";
 import {
   APPROVED_LINKS,
   getCantonalCitation, getCantonalGeneralCitation, getCantonalPrecedenceCitation,
@@ -54,6 +55,7 @@ function assessPermission(
   triage: PharmacistTriage,
   clinical: ClinicalResult,
   doses: number,
+  historyStatus: HistoryStatus,
   incompleteHistory: boolean,
 ): Permission {
   if (!rule) return { permission: "unknown_check_canton", message: "cantonUnknown" };
@@ -80,7 +82,7 @@ function assessPermission(
   let medicalOrder: Message | undefined;
   if (triage.is_pregnant === true) medicalOrder = "pregnancyRx";
   else if (triage.is_immunocompromised === true) medicalOrder = "immuneRx";
-  else if (triage.history_status === "unknown_no_booklet") medicalOrder = "historyRx";
+  else if (historyStatus === "unknown_no_booklet") medicalOrder = "historyRx";
   else if (triage.is_post_exposure === true) medicalOrder = "exposureRx";
   else if (clinical.primaryCatchUp) medicalOrder = "catchupRx";
 
@@ -139,7 +141,8 @@ export function evaluateSession(
   const age = birth === null ? null : ageOn(birth, ref);
   const followUps = new Map<TriageBoolField, FollowUpQuestion>();
   const rows = payload.vaccinations_extracted.filter((row) => !row.ignored);
-  const incompleteHistory = triage.history_status !== "from_booklet";
+  const historyStatus = inferHistoryStatus(payload);
+  const incompleteHistory = isHistoryIncomplete(payload);
   const clinicalRisk = triage.has_chronic_condition === true || triage.risk_conditions.length > 0;
 
   function evaluateVaccine(key: VaccineKey): VaccineAssessment {
@@ -159,7 +162,7 @@ export function evaluateSession(
     else if (unconfirmed) clinical = result(lang, "unverifiable", "unreadable");
     else clinical = assessClinical({ key, age, birth, ref, lang, triage, doses, incompleteHistory, clinicalRisk });
 
-    const decision = assessPermission(canton, key, rule, age, triage, clinical, doses.length, incompleteHistory);
+    const decision = assessPermission(canton, key, rule, age, triage, clinical, doses.length, historyStatus, incompleteHistory);
     const { permission, ask: safetyQuestions = [], message } = decision;
     for (const field of [...(clinical.ask ?? []), ...safetyQuestions]) {
       const existing = followUps.get(field);
@@ -239,8 +242,9 @@ export function evaluateSession(
     reference_date: ref,
     pharmacy_canton: canton,
     computed_age_years: age,
+    history_status: historyStatus,
     pending_follow_up_questions: [...followUps.values()],
     vaccine_assessments: assessments,
-    patient_explainer: makePatientExplainer(assessments, ctx.patient_language),
+    patient_explainers: makePatientExplainers(assessments),
   };
 }

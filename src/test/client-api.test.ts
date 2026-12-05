@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { ApiError, evaluate, extract } from "@/lib/api";
 import { demoSession } from "@/mocks/sampleResponses";
 import { computeAnalysis } from "@/server/analysis";
-import { toWirePayload } from "@/lib/review";
+import { inferHistoryStatus, toWirePayload } from "@/lib/review";
 import type { VaccineSessionPayload } from "@/types/contract";
 
 afterEach(() => {
@@ -30,7 +30,6 @@ describe("assessment request", () => {
     session.booklet_pages[0]!.src = "blob:private-image";
     session.extraction_warnings = ["The document is partially unreadable"];
     session.extraction_warning_codes = ["page"];
-    session.pharmacist_triage.history_status = "from_booklet";
     const snapshot = structuredClone(session);
     const fetcher = vi.fn(() => Promise.resolve(Response.json(computeAnalysis(session))));
     vi.stubGlobal("fetch", fetcher);
@@ -42,7 +41,9 @@ describe("assessment request", () => {
     expect(path).toBe("/api/v1/evaluate");
     expect(init.method).toBe("POST");
     expect(wire.patient_extracted).toEqual(session.patient_extracted);
-    expect(wire.pharmacist_triage).toEqual({ ...session.pharmacist_triage, history_status: "partial_booklet" });
+    expect(wire.pharmacist_triage).toEqual(session.pharmacist_triage);
+    expect(wire.has_ignored_entries).toBe(true);
+    expect(inferHistoryStatus(wire)).toBe("partial_booklet");
     expect(wire.vaccinations_extracted[0]).toMatchObject({
       notes: row.notes, review_note: row.review_note, date_parsed: null, date_precision: "year_only",
       source_region: row.source_region, verified_by_pharmacist: true,

@@ -90,11 +90,17 @@ const en = {
   cantonNoMatch: "No canton found",
   cantonFromZip: "📍 = canton of the postcode read from the booklet (suggestion only)",
   sortBy: "Sort by {col}",
-  patientLanguage: "Patient language",
   history: "Booklet status",
   hist_from_booklet: "Full booklet",
-  hist_partial_booklet: "Partial booklet",
-  hist_unknown_no_booklet: "No booklet",
+  hist_partial_booklet: "Missing information from booklet",
+  hist_manual_entry: "Entered manually",
+  hist_unknown_no_booklet: "No booklet (unknown history)",
+  hist_desc_from_booklet: "All booklet entries and patient details are complete and confirmed.",
+  hist_desc_partial_booklet:
+    "Some booklet entries are missing, ignored, or have incomplete dates. Verify against the original booklet or earlier records.",
+  hist_desc_manual_entry: "All vaccination entries were entered manually without booklet photos.",
+  hist_desc_unknown_no_booklet:
+    "No booklet photos or prior doses were recorded. Unknown vaccination status without documentation requires a medical order for OKP coverage.",
   noBookletWarning:
     "Unknown vaccination status without a record needs a medical order for OKP coverage.",
   triage: "Quick triage",
@@ -237,11 +243,17 @@ const de: Dict = {
   cantonNoMatch: "Kein Kanton gefunden",
   cantonFromZip: "📍 = Kanton der Postleitzahl im Ausweis (nur Vorschlag)",
   sortBy: "Nach {col} sortieren",
-  patientLanguage: "Sprache der Person",
   history: "Ausweisstatus",
   hist_from_booklet: "Vollständiger Ausweis",
-  hist_partial_booklet: "Unvollständiger Ausweis",
-  hist_unknown_no_booklet: "Kein Ausweis",
+  hist_partial_booklet: "Fehlende Angaben im Ausweis",
+  hist_manual_entry: "Manuell erfasst",
+  hist_unknown_no_booklet: "Kein Ausweis (unbekannter Status)",
+  hist_desc_from_booklet: "Alle Ausweiseinträge und Personenangaben sind vollständig und bestätigt.",
+  hist_desc_partial_booklet:
+    "Einzelne Ausweiseinträge fehlen, wurden ignoriert oder haben unvollständige Daten. Originalausweis oder frühere Unterlagen prüfen.",
+  hist_desc_manual_entry: "Alle Impfeinträge wurden ohne Ausweisfotos manuell erfasst.",
+  hist_desc_unknown_no_booklet:
+    "Es liegen weder Ausweisfotos noch frühere Dosen vor. Ein unbekannter Impfstatus ohne Dokumentation erfordert für die OKP eine ärztliche Anordnung.",
   noBookletWarning:
     "Unbekannter Impfstatus ohne Ausweis erfordert für die OKP eine ärztliche Anordnung.",
   triage: "Schnell-Triage",
@@ -384,11 +396,18 @@ const fr: Dict = {
   cantonNoMatch: "Aucun canton trouvé",
   cantonFromZip: "📍 = canton du code postal lu dans le carnet (simple suggestion)",
   sortBy: "Trier par {col}",
-  patientLanguage: "Langue de la personne",
   history: "Statut du carnet",
   hist_from_booklet: "Carnet complet",
-  hist_partial_booklet: "Carnet partiel",
-  hist_unknown_no_booklet: "Pas de carnet",
+  hist_partial_booklet: "Informations manquantes dans le carnet",
+  hist_manual_entry: "Saisi manuellement",
+  hist_unknown_no_booklet: "Pas de carnet (statut inconnu)",
+  hist_desc_from_booklet:
+    "Toutes les entrées du carnet et les données de la personne sont complètes et confirmées.",
+  hist_desc_partial_booklet:
+    "Certaines entrées du carnet manquent, ont été ignorées ou comportent des dates incomplètes. Vérifier le carnet original ou les documents antérieurs.",
+  hist_desc_manual_entry: "Toutes les vaccinations ont été saisies manuellement sans photo du carnet.",
+  hist_desc_unknown_no_booklet:
+    "Aucune photo de carnet ni dose antérieure n'est enregistrée. Un statut vaccinal inconnu sans documentation nécessite une ordonnance médicale pour l'AOS.",
   noBookletWarning:
     "Un statut vaccinal inconnu sans carnet nécessite une ordonnance médicale pour l'AOS.",
   triage: "Triage rapide",
@@ -530,11 +549,19 @@ const it: Dict = {
   cantonNoMatch: "Nessun cantone trovato",
   cantonFromZip: "📍 = cantone del NPA letto dal libretto (solo un suggerimento)",
   sortBy: "Ordina per {col}",
-  patientLanguage: "Lingua della persona",
   history: "Stato del libretto",
   hist_from_booklet: "Libretto completo",
-  hist_partial_booklet: "Libretto parziale",
-  hist_unknown_no_booklet: "Nessun libretto",
+  hist_partial_booklet: "Informazioni mancanti nel libretto",
+  hist_manual_entry: "Inserito manualmente",
+  hist_unknown_no_booklet: "Nessun libretto (stato sconosciuto)",
+  hist_desc_from_booklet:
+    "Tutte le annotazioni del libretto e i dati della persona sono completi e confermati.",
+  hist_desc_partial_booklet:
+    "Alcune annotazioni del libretto mancano, sono state ignorate o riportano date incomplete. Verificare sul libretto originale o su documenti precedenti.",
+  hist_desc_manual_entry:
+    "Tutte le vaccinazioni sono state inserite manualmente senza foto del libretto.",
+  hist_desc_unknown_no_booklet:
+    "Non sono registrate né foto del libretto né dosi precedenti. Uno stato vaccinale sconosciuto senza documentazione richiede una prescrizione medica per l'AOMS.",
   noBookletWarning:
     "Uno stato vaccinale sconosciuto senza libretto richiede una prescrizione medica per l'AOMS.",
   triage: "Triage rapido",

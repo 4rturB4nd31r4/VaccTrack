@@ -1,22 +1,48 @@
 "use client";
 
-import { ArrowLeft, Printer } from "lucide-react";
+import { ArrowLeft, Loader2, Printer } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useSession } from "@/state/useSessionStore";
 import { DICTS } from "@/lib/i18n";
 import { analysisText } from "@/lib/analysis-copy";
 
 export function PatientExplainer() {
-  const { t, evaluation, setView } = useSession();
+  const { t, evaluation, evaluationPending, setView } = useSession();
   if (!evaluation) return null;
-  const pt = DICTS[evaluation.language];
+  const lang = evaluation.language;
+  const pt = DICTS[lang];
+
+  const handlePrint = () => {
+    const prevLang = document.documentElement.lang;
+    const prevTitle = document.title;
+    document.documentElement.lang = lang;
+    document.title = pt.appName;
+    let restored = false;
+    const restore = () => {
+      if (restored) return;
+      restored = true;
+      document.documentElement.lang = prevLang;
+      document.title = prevTitle;
+    };
+    window.addEventListener("afterprint", restore, { once: true });
+    try {
+      window.print();
+    } finally {
+      window.setTimeout(restore, 0);
+    }
+  };
+
   return (
     <div className="mx-auto max-w-3xl space-y-6 py-4">
-      <div className="no-print flex flex-wrap justify-between gap-2">
-        <Button variant="ghost" onClick={() => setView("verdict")}><ArrowLeft />{t.back}</Button>
-        <Button variant="outline" onClick={() => window.print()}><Printer />{pt.print}</Button>
+      <div className="no-print flex flex-wrap items-center justify-between gap-2">
+        <Button variant="ghost" onClick={() => setView("verdict")}>
+          <ArrowLeft /> {t.back}
+        </Button>
+        <Button variant="outline" disabled={evaluationPending} onClick={handlePrint}>
+          {evaluationPending ? <Loader2 className="animate-spin" /> : <Printer />} {t.print}
+        </Button>
       </div>
-      <article lang={evaluation.language} className="rounded-2xl border bg-card p-6 shadow-panel sm:p-10">
+      <article lang={lang} className="rounded-2xl border bg-card p-6 shadow-panel sm:p-10">
         <h1 className="text-3xl font-semibold">{pt.appName}</h1>
         <ul className="mt-6 space-y-3">
           {evaluation.vaccines.map((vaccine) => (
@@ -26,7 +52,7 @@ export function PatientExplainer() {
             </li>
           ))}
         </ul>
-        <p className="mt-8 border-t pt-4 text-sm text-muted-foreground">{analysisText(evaluation.language, "neutralNote")}</p>
+        <p className="mt-8 border-t pt-4 text-sm text-muted-foreground">{analysisText(lang, "neutralNote")}</p>
       </article>
     </div>
   );

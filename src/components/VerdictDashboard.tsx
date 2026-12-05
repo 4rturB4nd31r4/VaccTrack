@@ -1,16 +1,48 @@
 "use client";
 
 import { useEffect } from "react";
-import { ArrowLeft, BookOpenCheck, Calculator, Stethoscope, UserRound } from "lucide-react";
+import {
+  AlertTriangle,
+  ArrowLeft,
+  BookOpenCheck,
+  Calculator,
+  FileCheck2,
+  FileWarning,
+  Keyboard,
+  Stethoscope,
+  UserRound,
+} from "lucide-react";
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion";
 import { Button } from "@/components/ui/button";
 import { useSession } from "@/state/useSessionStore";
 import { formatSwissDate } from "@/lib/dates";
 import { analysisStatusLabel, analysisText } from "@/lib/analysis-copy";
 import { usingMock } from "@/lib/api";
+import { inferHistoryStatus } from "@/lib/review";
 import { matchesVaccineEntry } from "@/lib/vaccineMap";
 import { vaccineKey, type AnalysisVaccine } from "@/types/analysis";
+import type { HistoryStatus } from "@/types/contract";
 import { cn } from "@/lib/utils";
+
+const historyTone: Record<HistoryStatus, string> = {
+  from_booklet: "border-success/30 bg-success-soft text-foreground",
+  partial_booklet: "border-warning bg-warning-soft text-foreground",
+  manual_entry: "border-info/40 bg-info-soft text-foreground",
+  unknown_no_booklet: "border-warning bg-warning-soft text-foreground",
+};
+
+function HistoryIcon({ status }: { status: HistoryStatus }) {
+  switch (status) {
+    case "from_booklet":
+      return <FileCheck2 className="mt-0.5 size-4 shrink-0 text-success" />;
+    case "partial_booklet":
+      return <FileWarning className="mt-0.5 size-4 shrink-0 text-warning" />;
+    case "manual_entry":
+      return <Keyboard className="mt-0.5 size-4 shrink-0 text-info" />;
+    case "unknown_no_booklet":
+      return <AlertTriangle className="mt-0.5 size-4 shrink-0 text-warning" />;
+  }
+}
 
 function Card({ vaccine }: { vaccine: AnalysisVaccine }) {
   const { t, evaluation, payload, hoveredId, selectedId } = useSession();
@@ -127,7 +159,31 @@ export function VerdictDashboard() {
           <Button onClick={() => setView("patient")}><UserRound />{t.showPatient}</Button>
         </div>
       </div>
-      {(usingMock || isMockSession) && <p className="rounded-md bg-info-soft px-3 py-2 text-xs text-info">{t.mockNote}</p>}
+      {(usingMock || isMockSession) && (
+        <p className="rounded-md bg-info-soft px-3 py-2 text-xs text-info">{t.mockNote}</p>
+      )}
+      {(() => {
+        const historyStatus = inferHistoryStatus(payload);
+        return (
+          <div
+            role="status"
+            className={cn(
+              "flex items-start gap-2.5 rounded-lg border px-3 py-2.5 text-sm",
+              historyTone[historyStatus],
+            )}
+          >
+            <HistoryIcon status={historyStatus} />
+            <div className="min-w-0">
+              <p className="font-semibold">
+                {t.history} · {t[`hist_${historyStatus}`]}
+              </p>
+              <p className="text-xs text-muted-foreground">
+                {t[`hist_desc_${historyStatus}`]}
+              </p>
+            </div>
+          </div>
+        );
+      })()}
       <p className="text-xs text-muted-foreground">{analysisText(evaluation.language, "neutralNote")}</p>
       {patient.has_red_flags && <ul className="space-y-1 rounded-md bg-warning-soft p-3 text-sm">
         {patient.red_flag_reasons.map((reason) => <li key={reason}>{reason}</li>)}

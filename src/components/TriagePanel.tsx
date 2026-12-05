@@ -16,11 +16,10 @@ import {
 } from "@/components/ui/command";
 import { useSession } from "@/state/useSessionStore";
 import { CANTONS, CANTON_CODES } from "@/lib/cantons";
-import { LANGS, VACCINE_NAMES, fmt } from "@/lib/i18n";
-import { canEvaluate, getBlockers } from "@/lib/review";
+import { VACCINE_NAMES, fmt } from "@/lib/i18n";
+import { canEvaluate, getBlockers, inferHistoryStatus } from "@/lib/review";
 import {
   CORE_VACCINES,
-  type HistoryStatus,
   type Lang,
   type TriageBoolField,
   type TriState as TriValue,
@@ -188,6 +187,7 @@ export function TriagePanel() {
   const setTri = (patch: Partial<typeof tri>) =>
     setPayload((p) => ({ ...p, pharmacist_triage: { ...p.pharmacist_triage, ...patch } }));
   const inferred = payload.patient_extracted.inferred_canton_from_zip;
+  const inferredHistory = inferHistoryStatus(payload);
   const allNotAsked =
     TRISTATE_QUESTIONS.every((q) => tri[q] === null) &&
     tri.risk_conditions.length === 0 &&
@@ -218,59 +218,17 @@ export function TriagePanel() {
 
   return (
     <section className="space-y-4 rounded-lg border bg-card p-4 shadow-panel">
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        <div className="space-y-1">
-          <label className="text-xs font-medium text-muted-foreground">{t.canton} *</label>
-          <CantonPicker
-            value={ctx.pharmacy_canton}
-            inferred={inferred}
-            onChange={(v) => setCtx({ pharmacy_canton: v })}
-          />
-        </div>
-        <div className="space-y-1">
-          <label className="text-xs font-medium text-muted-foreground">{t.patientLanguage}</label>
-          <div className="flex rounded-md border p-0.5">
-            {LANGS.map((l) => (
-              <button
-                key={l}
-                onClick={() => setCtx({ app_language: l, patient_language: l })}
-                className={cn(
-                  "flex-1 rounded px-2 py-1.5 text-xs font-semibold uppercase",
-                  ctx.patient_language === l
-                    ? "bg-ink text-ink-foreground"
-                    : "text-muted-foreground",
-                )}
-              >
-                {l}
-              </button>
-            ))}
-          </div>
-        </div>
-        <div className="space-y-1 lg:col-span-2">
-          <label className="text-xs font-medium text-muted-foreground">{t.history}</label>
-          <div className="flex rounded-md border p-0.5">
-            {(["from_booklet", "partial_booklet", "unknown_no_booklet"] as HistoryStatus[]).map(
-              (h) => (
-                <button
-                  key={h}
-                  onClick={() => setTri({ history_status: h })}
-                  className={cn(
-                    "flex-1 rounded px-2 py-1.5 text-xs font-medium",
-                    tri.history_status === h
-                      ? "bg-ink text-ink-foreground"
-                      : "text-muted-foreground",
-                  )}
-                >
-                  {t[`hist_${h}`]}
-                </button>
-              ),
-            )}
-          </div>
-        </div>
+      <div className="max-w-sm space-y-1">
+        <label className="text-xs font-medium text-muted-foreground">{t.canton} *</label>
+        <CantonPicker
+          value={ctx.pharmacy_canton}
+          inferred={inferred}
+          onChange={(v) => setCtx({ pharmacy_canton: v })}
+        />
       </div>
-      {tri.history_status === "unknown_no_booklet" && (
+      {inferredHistory === "unknown_no_booklet" && (
         <p className="flex items-center gap-2 rounded-md bg-warning-soft p-2 text-xs text-foreground">
-          <AlertTriangle className="size-4 text-warning" /> {t.noBookletWarning}
+          <AlertTriangle className="size-4 shrink-0 text-warning" /> {t.noBookletWarning}
         </p>
       )}
 

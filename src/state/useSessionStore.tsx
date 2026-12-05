@@ -21,7 +21,7 @@ interface Store {
   started: boolean;
   setStarted: (b: boolean) => void;
   evaluation: AnalysisResponse | null;
-  runEvaluation: (session?: VaccineSessionPayload) => Promise<void>;
+  runEvaluation: (session?: VaccineSessionPayload, options?: { preserveCurrent?: boolean }) => Promise<void>;
   evaluationPending: boolean;
   evaluationError: ApiErrorCode | null;
   importBooklet: (files: File[], append?: boolean, canton?: string) => Promise<void>;
@@ -98,35 +98,40 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     setCurrentView(next);
   }, [cancelEvaluation, clearSelection]);
 
-  const runEvaluation = useCallback(async (session = payload) => {
-    evaluationRequest.current?.abort();
-    const controller = new AbortController();
-    evaluationRequest.current = controller;
-    setEvaluation(null);
-    setEvaluationError(null);
-    setEvaluationPending(true);
-    setCurrentView(view === "patient" ? "patient" : "verdict");
-    try {
-      const result = await evaluate(session, controller.signal, isMockSession);
-      if (controller.signal.aborted) return;
-      setEvaluation(result);
-      clearSelection();
+  const runEvaluation = useCallback(
+    async (session = payload, options?: { preserveCurrent?: boolean }) => {
+      evaluationRequest.current?.abort();
+      const controller = new AbortController();
+      evaluationRequest.current = controller;
+      if (!options?.preserveCurrent) setEvaluation(null);
+      setEvaluationError(null);
+      setEvaluationPending(true);
       setCurrentView(view === "patient" ? "patient" : "verdict");
-    } catch (error) {
-      if (!controller.signal.aborted) setEvaluationError(errorCode(error));
-    } finally {
-      if (evaluationRequest.current === controller) {
-        evaluationRequest.current = null;
-        setEvaluationPending(false);
+      try {
+        const result = await evaluate(session, controller.signal, isMockSession);
+        if (controller.signal.aborted) return;
+        setEvaluation(result);
+        clearSelection();
+        setCurrentView(view === "patient" ? "patient" : "verdict");
+      } catch (error) {
+        if (!controller.signal.aborted) setEvaluationError(errorCode(error));
+      } finally {
+        if (evaluationRequest.current === controller) {
+          evaluationRequest.current = null;
+          setEvaluationPending(false);
+        }
       }
-    }
-  }, [clearSelection, isMockSession, payload, view]);
+    },
+    [clearSelection, isMockSession, payload, view],
+  );
 
   const setAppLang = useCallback((language: Lang) => {
     if (language === appLang) return;
-    const next = { ...payload, session_context: { ...payload.session_context, app_language: language, patient_language: language } };
+    const next = { ...payload, session_context: { ...payload.session_context, app_language: language } };
     setP(next);
-    if (view !== "review" || evaluationPending) void runEvaluation(next);
+    if (view !== "review" || evaluationPending) {
+      void runEvaluation(next, { preserveCurrent: true });
+    }
   }, [appLang, evaluationPending, payload, runEvaluation, view]);
 
   const load = useCallback((p: VaccineSessionPayload, options?: { mock?: boolean }) => {
@@ -137,7 +142,6 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       session_context: {
         ...p.session_context,
         app_language: old.session_context.app_language,
-        patient_language: old.session_context.patient_language,
       },
     }));
     setBirthInput(formatSwissDate(p.patient_extracted.birth_date.value));
@@ -216,14 +220,6 @@ export function SessionProvider({ children }: { children: ReactNode }) {
             allergies: mergeField("allergies"),
             remarks: mergeField("remarks"),
             inferred_canton_from_zip: current.inferred_canton_from_zip ?? incoming.inferred_canton_from_zip,
-          },
-          pharmacist_triage: {
-            ...old.pharmacist_triage,
-            history_status: old.pharmacist_triage.history_status === "unknown_no_booklet"
-              ? result.pharmacist_triage.history_status
-              : old.pharmacist_triage.history_status === "partial_booklet"
-                ? "partial_booklet"
-                : result.pharmacist_triage.history_status,
           },
           vaccinations_extracted: [...old.vaccinations_extracted, ...result.vaccinations_extracted.map((row) => ({
             ...row,

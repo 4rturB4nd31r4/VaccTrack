@@ -29,9 +29,8 @@ export async function POST(request: Request): Promise<Response> {
     }
     const canton = cantonSchema.or(z.literal("")).safeParse(form.get("pharmacy_canton"));
     const appLanguage = languageSchema.safeParse(form.get("app_language"));
-    const patientLanguage = languageSchema.safeParse(form.get("patient_language"));
     const files = form.getAll("images");
-    if (!canton.success || !appLanguage.success || !patientLanguage.success ||
+    if (!canton.success || !appLanguage.success ||
         files.length === 0 || files.length > MAX_IMAGES || files.some((file) => typeof file === "string" || file.size === 0)) {
       throw new ApiError("invalid_upload", 400);
     }
@@ -83,7 +82,6 @@ export async function POST(request: Request): Promise<Response> {
         transcriptions,
         canton.data,
         appLanguage.data,
-        patientLanguage.data,
       );
     } catch (error) {
       siblingAbort.abort();

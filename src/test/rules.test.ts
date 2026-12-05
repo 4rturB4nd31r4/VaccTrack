@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { ageOn, maskSwissDate, parseRawDate, parseSwissDate } from "@/lib/dates";
-import { canEvaluate, emptyTriage, getBlockers, toWirePayload } from "@/lib/review";
+import { canEvaluate, emptyTriage, getBlockers, inferHistoryStatus, toWirePayload } from "@/lib/review";
+import { emptySession } from "@/lib/session";
 import { inferAntigensFromLabel } from "@/lib/vaccineMap";
 import { mockEvaluate } from "@/mocks/mockEngine";
 import { DEMOS, demoSession } from "@/mocks/sampleResponses";
@@ -55,13 +56,64 @@ describe("Evaluate is blocked until review", () => {
     }));
     expect(canEvaluate(getBlockers(p, "14.13.1992"))).toBe(false);
   });
-  it("does not send ignored rows", () => {
+  it("does not send ignored rows, and records has_ignored_entries for status inference", () => {
     const p = demoSession("B1");
     const first = p.vaccinations_extracted[0];
     if (first) first.ignored = true;
-    expect(
-      toWirePayload(p).vaccinations_extracted.find((v) => v.id === first?.id),
-    ).toBeUndefined();
+    const wire = toWirePayload(p);
+    expect(wire.vaccinations_extracted.find((v) => v.id === first?.id)).toBeUndefined();
+    expect(wire.has_ignored_entries).toBe(true);
+    expect(inferHistoryStatus(wire)).toBe("partial_booklet");
+  });
+});
+
+describe("Automatic booklet status inference", () => {
+  it("infers Full booklet, Missing information, Entered manually, and No booklet from session data", () => {
+    // Full booklet (B5 has all full dates once confirmed)
+    const b5 = demoSession("B5");
+    b5.vaccinations_extracted = b5.vaccinations_extracted.map((v) => ({
+      ...v,
+      verified_by_pharmacist: true,
+    }));
+    expect(inferHistoryStatus(b5)).toBe("from_booklet");
+
+    // Missing information from booklet (B2 has a year-only dose)
+    const b2 = demoSession("B2");
+    b2.vaccinations_extracted = b2.vaccinations_extracted.map((v) => ({
+      ...v,
+      verified_by_pharmacist: true,
+    }));
+    expect(inferHistoryStatus(b2)).toBe("partial_booklet");
+
+    // Entered manually (no booklet photos, manually entered doses)
+    const manual = emptySession("ZH");
+    manual.vaccinations_extracted = [
+      {
+        id: "man_1",
+        source: "manual",
+        page_section: "—",
+        date_raw: "01.10.2025",
+        date_parsed: "2025-10-01",
+        date_year: 2025,
+        date_month: 10,
+        date_precision: "full",
+        vaccine_raw: "Boostrix",
+        mapped_antigens: ["d", "T", "pa"],
+        lot_number: null,
+        has_official_stamp: false,
+        notes: null,
+        confidence: 1,
+        read_status: "verified",
+        needs_review: false,
+        verified_by_pharmacist: true,
+        source_region: null,
+        field_regions: null,
+      },
+    ];
+    expect(inferHistoryStatus(manual)).toBe("manual_entry");
+
+    // No booklet (no photos, no doses)
+    expect(inferHistoryStatus(emptySession("ZH"))).toBe("unknown_no_booklet");
   });
 });
 
@@ -203,14 +255,16 @@ describe("Cantonal & federal rules matrix (freeze 02.12.2026)", () => {
   it("maintains strict DE/FR bilingual parity on clinical and legal outputs", () => {
     const dePayload = demoSession("B2");
     dePayload.session_context.app_language = "de";
-    dePayload.session_context.patient_language = "de";
 
     const frPayload = demoSession("B2");
     frPayload.session_context.app_language = "fr";
-    frPayload.session_context.patient_language = "fr";
 
     const deRes = mockEvaluate(toWirePayload(dePayload));
     const frRes = mockEvaluate(toWirePayload(frPayload));
+
+    expect(deRes.history_status).toBe("partial_booklet");
+    expect(deRes.patient_explainers.de.headline).not.toBe(deRes.patient_explainers.fr.headline);
+    expect(deRes.patient_explainers.en.headline).not.toBe(deRes.patient_explainers.it.headline);
 
     expect(deRes.computed_age_years).toBe(frRes.computed_age_years);
     expect(deRes.vaccine_assessments.length).toBe(frRes.vaccine_assessments.length);

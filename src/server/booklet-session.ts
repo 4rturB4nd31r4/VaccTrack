@@ -95,12 +95,10 @@ export function buildBookletSession(
   transcriptions: BookletExtractionResult[],
   pharmacyCanton: string,
   appLanguage: Lang,
-  patientLanguage: Lang,
 ): VaccineSessionPayload {
   const session = emptySession(pharmacyCanton);
   const copy = OCR_COPY[appLanguage];
   session.session_context.app_language = appLanguage;
-  session.session_context.patient_language = patientLanguage;
   session.booklet_pages = pages;
   session.vaccinations_extracted = transcriptions.flatMap((page, index) =>
     page.doses.map((dose) => wireDose(dose, index, copy.row)),
@@ -142,7 +140,6 @@ export function buildBookletSession(
   }
   const pageUnclear = transcriptions.some((page) => page.image_needs_review);
   const noDoses = session.vaccinations_extracted.length === 0;
-  session.pharmacist_triage.history_status = "partial_booklet";
   const warningCodes: NonNullable<VaccineSessionPayload["extraction_warning_codes"]> = [];
   if (pageUnclear) warningCodes.push("page");
   if (noDoses) warningCodes.push("noDoses");

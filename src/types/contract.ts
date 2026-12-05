@@ -29,14 +29,17 @@ export interface Region {
 }
 export type ReadStatus = "verified" | "needs_review" | "unverifiable";
 export type DatePrecision = "full" | "month_year" | "year_only" | "illegible";
-export type HistoryStatus = "from_booklet" | "partial_booklet" | "unknown_no_booklet";
+export type HistoryStatus =
+  | "from_booklet"
+  | "partial_booklet"
+  | "manual_entry"
+  | "unknown_no_booklet";
 export type ExtractionWarning = "page" | "noDoses" | "birth";
 
 export interface SessionContext {
   reference_date: string;
   pharmacy_canton: string;
   app_language: Lang;
-  patient_language: Lang;
   requested_vaccines: VaccineKey[];
 }
 export interface BookletPage {
@@ -63,9 +66,8 @@ export interface PharmacistTriage {
   lives_or_visits_fsme_risk_area: TriState;
   close_contact_infant_under_6m: TriState;
   has_confirmed_covid19_infection_last_six_months?: TriState;
-  history_status: HistoryStatus;
 }
-export type TriageBoolField = Exclude<keyof PharmacistTriage, "risk_conditions" | "history_status">;
+export type TriageBoolField = Exclude<keyof PharmacistTriage, "risk_conditions">;
 
 export interface ExtractedField {
   anchor_id: string;
@@ -112,6 +114,7 @@ export interface VaccineSessionPayload {
   pharmacist_triage: PharmacistTriage;
   patient_extracted: PatientExtracted;
   vaccinations_extracted: VaccinationEntry[];
+  has_ignored_entries?: boolean;
   extraction_warnings?: string[];
   extraction_warning_codes?: ExtractionWarning[];
 }
@@ -181,7 +184,8 @@ export interface EvaluationResponse {
   reference_date: string;
   pharmacy_canton: string;
   computed_age_years: number | null;
+  history_status: HistoryStatus;
   pending_follow_up_questions: FollowUpQuestion[];
   vaccine_assessments: VaccineAssessment[];
-  patient_explainer: PatientExplainer;
+  patient_explainers: Record<Lang, PatientExplainer>;
 }

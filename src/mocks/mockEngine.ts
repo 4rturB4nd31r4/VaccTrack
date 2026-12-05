@@ -4,6 +4,7 @@ import { CANTONS } from "@/lib/cantons";
 import { addYears, ageOn, formatSwissDate } from "@/lib/dates";
 import { analysisPermissionLabel, analysisText } from "@/lib/analysis-copy";
 import { VACCINE_NAMES } from "@/lib/i18n";
+import { inferHistoryStatus, isHistoryIncomplete } from "@/lib/review";
 import {
   REQUIRED_VACCINES,
   analysisId,
@@ -190,8 +191,8 @@ function cantonalConflictNote(canton: string, key: VaccineKey): string | null {
 export function mockEvaluate(p: VaccineSessionPayload): EvaluationResponse {
   const ctx = p.session_context;
   const ref = ctx.reference_date;
-  const lang = ctx.patient_language;
   const t = p.pharmacist_triage;
+  const historyStatus = inferHistoryStatus(p);
   const bd = p.patient_extracted.birth_date.value;
   const age = bd ? ageOn(bd, ref) : null;
   const rows = p.vaccinations_extracted.filter(
@@ -234,7 +235,7 @@ export function mockEvaluate(p: VaccineSessionPayload): EvaluationResponse {
     } else if (key === "dt_dtpa") {
       if (!last || !lastIso) {
         status =
-          t.history_status === "unknown_no_booklet" ? "information_missing" : "catch_up_needed";
+          historyStatus === "unknown_no_booklet" ? "information_missing" : "catch_up_needed";
         reason = "No documented diphtheria/tetanus dose.";
       } else {
         const interval = age >= 65 ? 10 : 20;
@@ -432,7 +433,7 @@ export function mockEvaluate(p: VaccineSessionPayload): EvaluationResponse {
           perm = t.has_medical_prescription ? "allowed_with_prescription" : "doctor_only";
           doctorReason = "Pregnancy: medical order required.";
         }
-      } else if (t.history_status === "unknown_no_booklet") {
+      } else if (historyStatus === "unknown_no_booklet") {
         perm = t.has_medical_prescription ? "allowed_with_prescription" : "doctor_only";
         doctorReason = "Unknown vaccination status without booklet: medical order required for OKP.";
       } else if (t.is_post_exposure === true && !(key === "dt_dtpa" && all.length >= 3)) {
@@ -515,9 +516,15 @@ export function mockEvaluate(p: VaccineSessionPayload): EvaluationResponse {
     reference_date: ref,
     pharmacy_canton: ctx.pharmacy_canton,
     computed_age_years: age,
+    history_status: historyStatus,
     pending_follow_up_questions: follow,
     vaccine_assessments: assessments,
-    patient_explainer: explain(assessments, lang),
+    patient_explainers: {
+      de: explain(assessments, "de"),
+      fr: explain(assessments, "fr"),
+      en: explain(assessments, "en"),
+      it: explain(assessments, "it"),
+    },
   };
 }
 
@@ -608,7 +615,7 @@ export function mockAnalysis(p: VaccineSessionPayload): AnalysisResponse {
   if (triage.has_acute_severe_illness === true) flags.push(analysisText(lang, "illness"));
   if (triage.is_post_exposure === true) flags.push(analysisText(lang, "exposure"));
   if (res.computed_age_years !== null && res.computed_age_years < 16) flags.push(analysisText(lang, "age"));
-  if (triage.history_status !== "from_booklet") flags.push(analysisText(lang, "history"));
+  if (isHistoryIncomplete(p)) flags.push(analysisText(lang, "history"));
 
   return {
     language: lang,

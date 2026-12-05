@@ -1,4 +1,9 @@
-import type { PharmacistTriage, VaccinationEntry, VaccineSessionPayload } from "@/types/contract";
+import type {
+  HistoryStatus,
+  PharmacistTriage,
+  VaccinationEntry,
+  VaccineSessionPayload,
+} from "@/types/contract";
 import { parseSwissDate } from "./dates";
 
 const PATIENT_FIELD_KEYS = ["birth_date", "allergies", "remarks"] as const;
@@ -67,6 +72,53 @@ export function canEvaluate(b: Blockers): boolean {
   return !b.birthDateInvalid && !b.birthDateUnconfirmed && b.rows.length === 0 && !b.noCanton;
 }
 
+/** Infer whether the record is a full booklet, missing booklet info, manually entered, or unknown. */
+export function inferHistoryStatus(p: VaccineSessionPayload): HistoryStatus {
+  const activeRows = p.vaccinations_extracted.filter((row) => !row.ignored);
+  const hasBookletOrigin =
+    p.booklet_pages.length > 0 || activeRows.some((row) => row.source === "ocr");
+  if (!hasBookletOrigin) {
+    return activeRows.length > 0 ? "manual_entry" : "unknown_no_booklet";
+  }
+  const hadIgnoredRows =
+    Boolean(p.has_ignored_entries) || p.vaccinations_extracted.some((row) => row.ignored);
+  const bd = p.patient_extracted.birth_date;
+  const hasConfirmedBirth = Boolean(bd.value) && (!bd.needs_review || bd.verified_by_pharmacist);
+  const hasUnclearPage = p.extraction_warning_codes?.includes("page") ?? false;
+  const hasIncompleteRow = activeRows.some(
+    (row) =>
+      row.date_precision !== "full" ||
+      !row.date_parsed ||
+      row.mapped_antigens.length === 0 ||
+      row.read_status === "unverifiable" ||
+      ((row.needs_review || row.read_status !== "verified") && !row.verified_by_pharmacist),
+  );
+  if (
+    !hasConfirmedBirth ||
+    activeRows.length === 0 ||
+    hadIgnoredRows ||
+    hasUnclearPage ||
+    hasIncompleteRow
+  ) {
+    return "partial_booklet";
+  }
+  return "from_booklet";
+}
+
+/** True when document-level vaccination history is unknown or incomplete (no record, ignored rows, or unclear pages). */
+export function isHistoryIncomplete(p: VaccineSessionPayload): boolean {
+  const status = inferHistoryStatus(p);
+  if (status === "unknown_no_booklet") return true;
+  if (status !== "partial_booklet") return false;
+  const activeRows = p.vaccinations_extracted.filter((row) => !row.ignored);
+  const hadIgnoredRows =
+    Boolean(p.has_ignored_entries) || p.vaccinations_extracted.some((row) => row.ignored);
+  const bd = p.patient_extracted.birth_date;
+  const hasConfirmedBirth = Boolean(bd.value) && (!bd.needs_review || bd.verified_by_pharmacist);
+  const hasUnclearPage = p.extraction_warning_codes?.includes("page") ?? false;
+  return !hasConfirmedBirth || activeRows.length === 0 || hadIgnoredRows || hasUnclearPage;
+}
+
 /** Safety rule: unasked clinical questions start as null (never false). Only the prescription starts as false. */
 export function emptyTriage(): PharmacistTriage {
   return {
@@ -81,26 +133,22 @@ export function emptyTriage(): PharmacistTriage {
     has_medical_prescription: false,
     lives_or_visits_fsme_risk_area: null,
     close_contact_infant_under_6m: null,
-    history_status: "from_booklet",
   };
 }
 
 /** Keep reviewed clinical text and its uncertainty; omit images and explicitly ignored rows. */
 export function toWirePayload(p: VaccineSessionPayload): VaccineSessionPayload {
-  const hadIgnoredRows = p.vaccinations_extracted.some((row) => row.ignored);
+  const hadIgnoredRows =
+    Boolean(p.has_ignored_entries) || p.vaccinations_extracted.some((row) => row.ignored);
   return {
     ...p,
     session_context: p.session_context,
-    pharmacist_triage: {
-      ...p.pharmacist_triage,
-      history_status: hadIgnoredRows && p.pharmacist_triage.history_status === "from_booklet"
-        ? "partial_booklet"
-        : p.pharmacist_triage.history_status,
-    },
+    pharmacist_triage: p.pharmacist_triage,
     patient_extracted: p.patient_extracted,
     booklet_pages: p.booklet_pages.map(({ src: _src, ...rest }) => rest),
     vaccinations_extracted: p.vaccinations_extracted
       .filter((v) => !v.ignored)
       .map(({ ignored: _ignored, ...rest }) => rest),
+    has_ignored_entries: hadIgnoredRows,
   };
 }

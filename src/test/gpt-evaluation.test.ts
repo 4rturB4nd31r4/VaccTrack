@@ -52,7 +52,7 @@ describe("deterministic decisions and strictly editorial OpenAI integration", ()
     configure();
     vi.stubGlobal("fetch", vi.fn(async (_url: unknown, init: RequestInit) => Response.json(responsesFixture(copyFromRequest(init)))));
     const session = reviewedSession(); session.session_context.app_language = language;
-    session.pharmacist_triage.history_status = "partial_booklet";
+    session.extraction_warning_codes = ["page"];
     Object.assign(session.vaccinations_extracted[4]!, { date_parsed: null, date_raw: "2010", date_precision: "year_only", date_month: null });
     const response = await POST(request(session));
     const body = await response.json() as AnalysisResponse;

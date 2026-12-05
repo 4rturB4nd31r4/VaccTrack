@@ -48,7 +48,9 @@ describe("public deterministic analysis contract", () => {
   it("forces medical review below the pharmacy minimum and when history is unknown", () => {
     const session = reviewedSession(); session.patient_extracted.birth_date.value = "2012-10-01";
     expect(computeAnalysis(session).vaccines.every((entry) => entry.pharmacy_permission.status === "doctor_needed")).toBe(true);
-    session.patient_extracted.birth_date.value = "1959-10-01"; session.pharmacist_triage.history_status = "unknown_no_booklet";
+    session.patient_extracted.birth_date.value = "1959-10-01";
+    session.booklet_pages = [];
+    session.vaccinations_extracted = [];
     const result = computeAnalysis(session);
     expect(result.patient_summary.has_red_flags).toBe(true);
     for (const entry of result.vaccines) {

@@ -88,3 +88,12 @@ export function makePatientExplainer(assessments: VaccineAssessment[], lang: Lan
     disclaimer: say(lang, "patientDisclaimer"),
   };
 }
+
+export function makePatientExplainers(assessments: VaccineAssessment[]): Record<Lang, PatientExplainer> {
+  return {
+    de: makePatientExplainer(assessments, "de"),
+    fr: makePatientExplainer(assessments, "fr"),
+    en: makePatientExplainer(assessments, "en"),
+    it: makePatientExplainer(assessments, "it"),
+  };
+}

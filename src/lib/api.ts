@@ -91,7 +91,7 @@ export async function health(): Promise<HealthResponse> {
 
 export async function extract(
   files: File[],
-  ctx: { pharmacy_canton: string; app_language: Lang; patient_language: Lang },
+  ctx: { pharmacy_canton: string; app_language: Lang },
   fictionalDataConfirmed: boolean,
   signal?: AbortSignal,
 ): Promise<VaccineSessionPayload> {
@@ -101,7 +101,6 @@ export async function extract(
   files.forEach((file) => body.append("images", file));
   body.set("pharmacy_canton", ctx.pharmacy_canton);
   body.set("app_language", ctx.app_language);
-  body.set("patient_language", ctx.patient_language);
   body.set("fictional_data_confirmed", "true");
   return json("/api/v1/extract", { method: "POST", body, signal }, "ocr_failed");
 }

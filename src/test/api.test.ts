@@ -24,7 +24,6 @@ async function upload(confirmed = true, multipart = true, alterLastPage = false)
   form.append("fictional_data_confirmed", String(confirmed));
   form.append("pharmacy_canton", "ZH");
   form.append("app_language", "fr");
-  form.append("patient_language", "de");
   return new Request(origin + "/api/v1/extract", { method: "POST", body: form });
 }
 
@@ -139,6 +138,7 @@ describe("native booklet API", () => {
       expect.arrayContaining(["influenza", "covid19", "fsme", "herpes_zoster", "dtp", "pneumococcal"]),
     );
     expect(result.language).toBe("fr");
+    expect(result.patient_summary.has_red_flags).toBe(true);
     expect(result.vaccines.every((vaccine) => vaccine.patient_explainer.length > 0)).toBe(true);
     expect(provider).toHaveBeenCalledTimes(2);
     expect(evaluationProvider).toHaveBeenCalledTimes(1);

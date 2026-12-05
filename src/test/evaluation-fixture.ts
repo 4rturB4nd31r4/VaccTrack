@@ -14,7 +14,7 @@ export function dose(id: string, date: string, antigens = ["FSME"], label = "FSM
 
 export function reviewedSession(): VaccineSessionPayload {
   const session = emptySession("ZH");
-  Object.assign(session.session_context, { app_language: "en", patient_language: "en" });
+  session.session_context.app_language = "en";
   session.patient_extracted.birth_date.value = "1959-10-01";
   Object.assign(session.pharmacist_triage, {
     is_pregnant: false, is_immunocompromised: false, has_autoimmune_disease: false, has_chronic_condition: false,

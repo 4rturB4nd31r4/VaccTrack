@@ -28,7 +28,7 @@ describe("Analyse full application path", () => {
     const row = session.vaccinations_extracted.find((entry) => entry.id === "tbe4")!;
     row.needs_review = true; row.verified_by_pharmacist = false;
     if (incomplete) {
-      session.pharmacist_triage.history_status = "partial_booklet";
+      session.extraction_warning_codes = ["page"];
       Object.assign(row, { date_raw: "2022", date_parsed: null, date_precision: "year_only", date_month: null });
     }
     let submitted: VaccineSessionPayload | undefined;

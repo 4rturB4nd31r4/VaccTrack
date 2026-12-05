@@ -29,7 +29,6 @@ for (const [id, canton] of cases) {
     form.set("fictional_data_confirmed", "true");
     form.set("pharmacy_canton", canton);
     form.set("app_language", language);
-    form.set("patient_language", language);
     for (const name of files.filter((file) => file.startsWith(id + "_"))) {
       const bytes = await readFile(new URL(name, booklets));
       form.append("images", new Blob([bytes], { type: "image/jpeg" }), name);

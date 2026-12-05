@@ -1,6 +1,7 @@
 import { ageOn } from "@/lib/dates";
 import { analysisPermissionLabel, analysisText } from "@/lib/analysis-copy";
 import { VACCINE_NAMES } from "@/lib/i18n";
+import { isHistoryIncomplete } from "@/lib/review";
 import type { CantonRule } from "@/lib/cantons";
 import { REQUIRED_VACCINES, analysisId, type AnalysisPermission, type AnalysisResponse, type AnalysisVaccine } from "@/types/analysis";
 import type { Citation, Lang, VaccineKey, VaccineSessionPayload } from "@/types/contract";
@@ -68,7 +69,7 @@ function redFlags(session: VaccineSessionPayload, age: number | null, minimumAge
   if (triage.has_acute_severe_illness === true) flags.push(analysisText(lang, "illness"));
   if (triage.is_post_exposure === true) flags.push(analysisText(lang, "exposure"));
   if (age !== null && age < minimumAge) flags.push(analysisText(lang, "age"));
-  if (triage.history_status !== "from_booklet") flags.push(analysisText(lang, "history"));
+  if (isHistoryIncomplete(session)) flags.push(analysisText(lang, "history"));
   return flags;
 }
 
@@ -112,7 +113,7 @@ export function computeAnalysis(session: VaccineSessionPayload): AnalysisRespons
   }
   const calculated = evaluateSession(input, workbookRules);
   const triage = input.pharmacist_triage;
-  const historyMissing = triage.history_status !== "from_booklet";
+  const historyMissing = isHistoryIncomplete(input);
   const notesPresent = [input.patient_extracted.allergies, input.patient_extracted.remarks].some((field) => !!field.value?.trim());
   const vaccines = calculated.vaccine_assessments.map((assessment): AnalysisVaccine => {
     const key = assessment.vaccine_key;

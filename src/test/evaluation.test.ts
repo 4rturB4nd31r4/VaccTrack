@@ -3,9 +3,20 @@ import { emptySession } from "@/lib/session";
 import { evaluateSession } from "@/server/rules";
 import type { VaccinationEntry, VaccineKey, VaccineSessionPayload } from "@/types/contract";
 
+const bookletPage = {
+  page_index: 0,
+  page_id: "page_0",
+  filename: "booklet-page-1.jpg",
+  width_px: 1920,
+  height_px: 1404,
+  rotation_deg: 0,
+};
+
 function session(canton = "ZH"): VaccineSessionPayload {
   const p = emptySession(canton);
+  p.booklet_pages = [bookletPage];
   p.patient_extracted.birth_date.value = "1959-10-01";
+  p.vaccinations_extracted = [dose("mmr", "1970-05-01", "MMR", ["MMR"])];
   Object.assign(p.pharmacist_triage, {
     is_pregnant: false,
     is_immunocompromised: false,
@@ -67,23 +78,29 @@ describe("deterministic pharmacy evaluation", () => {
 
   it("abstains on unknown records or uncertain data and avoids positive insurance coverage", () => {
     const p = session();
-    p.pharmacist_triage.history_status = "unknown_no_booklet";
-    const dt = assessments(p).dt_dtpa;
+    p.booklet_pages = [];
+    p.vaccinations_extracted = [];
+    const unknownRecord = evaluateSession(p);
+    expect(unknownRecord.history_status).toBe("unknown_no_booklet");
+    const dt = unknownRecord.vaccine_assessments.find(({ vaccine_key }) => vaccine_key === "dt_dtpa");
     expect(dt).toMatchObject({ status: "information_missing", abstained: true, doctor_needed: true, okp_reimbursed: false });
     expect(dt?.where_to_check).toMatch(/bag\.admin\.ch/);
 
-    p.pharmacist_triage.history_status = "from_booklet";
+    p.booklet_pages = [bookletPage];
     p.vaccinations_extracted = [{
       ...dose("a", "2013-12-03", "FSME", ["FSME"]),
       date_parsed: null, date_precision: "year_only",
       read_status: "needs_review", needs_review: true,
     }];
+    const partialRecord = evaluateSession(p);
+    expect(partialRecord.history_status).toBe("partial_booklet");
     expect(assessments(p).fsme).toMatchObject({ status: "unverifiable", abstained: true, okp_reimbursed: null });
     expect(assessments(p).fsme?.where_to_check).toMatch(/#page=22/);
 
-    p.vaccinations_extracted = [];
+    p.vaccinations_extracted = [dose("mmr", "1970-05-01", "MMR", ["MMR"])];
     p.pharmacist_triage.has_confirmed_covid19_infection_last_six_months = null;
     const unknown = evaluateSession(p);
+    expect(unknown.history_status).toBe("from_booklet");
     expect(unknown.pending_follow_up_questions.map(({ field }) => field)).toContain("has_confirmed_covid19_infection_last_six_months");
     expect(unknown.vaccine_assessments.find(({ vaccine_key }) => vaccine_key === "covid19"))
       .toMatchObject({ status: "information_missing", okp_reimbursed: null });
@@ -129,7 +146,6 @@ describe("deterministic pharmacy evaluation", () => {
     ];
     const de = evaluateSession(p);
     p.session_context.app_language = "fr";
-    p.session_context.patient_language = "fr";
     const fr = evaluateSession(p);
     expect(de.vaccine_assessments.map(({ status, next_due_date }) => [status, next_due_date]))
       .toEqual([["up_to_date", "2037-11-29"], ["booster_due", "2020-08-27"]]);
@@ -140,6 +156,7 @@ describe("deterministic pharmacy evaluation", () => {
     expect(fr.vaccine_assessments[0]?.calculation_trace.map(({ detail }) => detail)).toContain("20 ans");
     expect(de.vaccine_assessments[1]?.calculation_trace.map(({ detail }) => detail)).toContain("10 Jahre");
     expect(fr.vaccine_assessments[1]?.calculation_trace.map(({ detail }) => detail)).toContain("10 ans");
-    expect(fr.patient_explainer.headline).not.toBe(de.patient_explainer.headline);
+    expect(de.patient_explainers.fr.headline).not.toBe(de.patient_explainers.de.headline);
+    expect(de.patient_explainers.it.headline).not.toBe(de.patient_explainers.en.headline);
   });
 });

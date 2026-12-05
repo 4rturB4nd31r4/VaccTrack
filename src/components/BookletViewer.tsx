@@ -15,7 +15,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { useSession } from "@/state/useSessionStore";
-import { emptySession } from "@/lib/session";
+import { createManualRow, emptySession } from "@/lib/session";
 import { BOOKLET_SAMPLES } from "@/lib/bookletSamples";
 import { matchesVaccineEntry } from "@/lib/vaccineMap";
 import { vaccineKey } from "@/types/analysis";
@@ -116,7 +116,7 @@ export function BookletStart() {
 
   const startManual = (unknown: boolean) => {
     const session = emptySession(payload.session_context.pharmacy_canton);
-    session.pharmacist_triage.history_status = unknown ? "unknown_no_booklet" : "partial_booklet";
+    if (!unknown) session.vaccinations_extracted = [createManualRow()];
     setExtractionError(null);
     load(session);
   };
