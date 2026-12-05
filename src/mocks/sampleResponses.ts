@@ -71,7 +71,6 @@ const row = (r: RowIn): VaccinationEntry => {
       r.date_precision === "illegible";
   return {
     source: "ocr",
-    in_core_scope: true,
     date_parsed: null,
     date_year: null,
     date_month: null,
@@ -191,7 +190,6 @@ function b1Rows(): VaccinationEntry[] {
     row({
       id: "vac_08",
       page_section: "Masern · Mumps · Röteln",
-      in_core_scope: false,
       date_raw: "28.5.93",
       ...full("1993-05-28"),
       vaccine_raw: "MMR-II",
@@ -202,7 +200,6 @@ function b1Rows(): VaccinationEntry[] {
     row({
       id: "vac_09",
       page_section: "Masern · Mumps · Röteln",
-      in_core_scope: false,
       date_raw: "12.9.97",
       ...full("1997-09-12"),
       vaccine_raw: "MMR",
@@ -248,7 +245,6 @@ function b1Rows(): VaccinationEntry[] {
     row({
       id: "vac_13",
       page_section: "Andere Impfungen",
-      in_core_scope: false,
       date_raw: "14.6.2004",
       ...full("2004-06-14"),
       vaccine_raw: "Engerix-B 20",
@@ -260,7 +256,6 @@ function b1Rows(): VaccinationEntry[] {
     row({
       id: "vac_14",
       page_section: "Andere Impfungen",
-      in_core_scope: false,
       date_raw: "13.12.2004",
       ...full("2004-12-13"),
       vaccine_raw: "Engerix-B 20",
@@ -666,7 +661,6 @@ function b4Rows(): VaccinationEntry[] {
     row({
       id: "b4_vac_09",
       page_section: "Andere Impfungen",
-      in_core_scope: false,
       date_raw: "11.3.02",
       ...full("2002-03-11"),
       vaccine_raw: "Twinrix 720/20",
@@ -678,7 +672,6 @@ function b4Rows(): VaccinationEntry[] {
     row({
       id: "b4_vac_10",
       page_section: "Andere Impfungen",
-      in_core_scope: false,
       date_raw: "15.4.02",
       ...full("2002-04-15"),
       vaccine_raw: "Twinrix",
@@ -689,7 +682,6 @@ function b4Rows(): VaccinationEntry[] {
     row({
       id: "b4_vac_11",
       page_section: "Andere Impfungen",
-      in_core_scope: false,
       date_raw: "7.10.02",
       ...full("2002-10-07"),
       vaccine_raw: "Twinrix",
@@ -710,7 +702,6 @@ function b4Rows(): VaccinationEntry[] {
     row({
       id: "b4_vac_13",
       page_section: "Andere Impfungen",
-      in_core_scope: false,
       date_raw: "?.06.2013",
       date_precision: "illegible",
       vaccine_raw: "Dukor.. 2x",
@@ -816,7 +807,6 @@ function b5Rows(): VaccinationEntry[] {
     row({
       id: "b5_vac_07",
       page_section: "Rougeole · Oreillons · Rubéole",
-      in_core_scope: false,
       date_raw: "02.10.08",
       ...full("2008-10-02"),
       vaccine_raw: "Priorix",
@@ -828,7 +818,6 @@ function b5Rows(): VaccinationEntry[] {
     row({
       id: "b5_vac_08",
       page_section: "Rougeole · Oreillons · Rubéole",
-      in_core_scope: false,
       date_raw: "08.01.09",
       ...full("2009-01-08"),
       vaccine_raw: "Priorix",
@@ -851,7 +840,6 @@ function b5Rows(): VaccinationEntry[] {
     row({
       id: "b5_vac_10",
       page_section: "Autres vaccinations",
-      in_core_scope: false,
       date_raw: "04.06.19",
       ...full("2019-06-04"),
       vaccine_raw: "Gardasil 9",
@@ -863,7 +851,6 @@ function b5Rows(): VaccinationEntry[] {
     row({
       id: "b5_vac_11",
       page_section: "Autres vaccinations",
-      in_core_scope: false,
       date_raw: "10.12.19",
       ...full("2019-12-10"),
       vaccine_raw: "Gardasil 9",
@@ -875,7 +862,6 @@ function b5Rows(): VaccinationEntry[] {
     row({
       id: "b5_vac_12",
       page_section: "Autres vaccinations",
-      in_core_scope: false,
       date_raw: "10.12.19",
       ...full("2019-12-10"),
       vaccine_raw: "Engerix-B 20",

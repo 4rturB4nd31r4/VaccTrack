@@ -6,14 +6,16 @@ import type { AnalysisResponse } from "@/types/analysis";
 import { emptySession } from "@/lib/session";
 import { formatSwissDate } from "@/lib/dates";
 import { DICTS, type Dict } from "@/lib/i18n";
-import { ApiError, evaluate, extract, errorCode, type ApiErrorCode } from "@/lib/api";
+import { ApiError, evaluate, extract, errorCode, usingMock, type ApiErrorCode } from "@/lib/api";
 
 export type View = "review" | "verdict" | "patient";
+export type SelectionOrigin = "panel" | "booklet";
 
 interface Store {
   payload: VaccineSessionPayload;
   setPayload: (fn: (p: VaccineSessionPayload) => VaccineSessionPayload) => void;
-  load: (p: VaccineSessionPayload) => void;
+  load: (p: VaccineSessionPayload, options?: { mock?: boolean }) => void;
+  isMockSession: boolean;
   birthInput: string;
   setBirthInput: (s: string) => void;
   started: boolean;
@@ -35,7 +37,9 @@ interface Store {
   hoveredId: string | null;
   setHoveredId: (id: string | null) => void;
   selectedId: string | null;
-  select: (id: string | null) => void;
+  selectionOrigin: SelectionOrigin;
+  selectionSeq: number;
+  select: (id: string | null, origin?: SelectionOrigin) => void;
   focusIds: string[];
   setFocusIds: (ids: string[]) => void;
   reset: () => void;
@@ -58,11 +62,14 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const [extractionPending, setExtractionPending] = useState(false);
   const [extractionError, setExtractionError] = useState<ApiErrorCode | null>(null);
   const [fictionalDataConfirmed, setFictionalDataConfirmed] = useState(false);
+  const [isMockSession, setIsMockSession] = useState(usingMock);
   const evaluationRequest = useRef<AbortController | null>(null);
   const extractionRequest = useRef<AbortController | null>(null);
   const [activePage, setActivePage] = useState(0);
   const [hoveredId, setHoveredId] = useState<string | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [selectionOrigin, setSelectionOrigin] = useState<SelectionOrigin>("panel");
+  const [selectionSeq, setSelectionSeq] = useState(0);
   const [focusIds, setFocusIds] = useState<string[]>([]);
 
   const appLang = payload.session_context.app_language;
@@ -93,7 +100,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     setEvaluationPending(true);
     setCurrentView(view === "patient" ? "patient" : "verdict");
     try {
-      const result = await evaluate(session, controller.signal);
+      const result = await evaluate(session, controller.signal, isMockSession);
       if (controller.signal.aborted) return;
       setEvaluation(result);
       setCurrentView(view === "patient" ? "patient" : "verdict");
@@ -105,7 +112,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         setEvaluationPending(false);
       }
     }
-  }, [payload, view]);
+  }, [isMockSession, payload, view]);
 
   const setAppLang = useCallback((language: Lang) => {
     if (language === appLang) return;
@@ -114,8 +121,9 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     if (view !== "review" || evaluationPending) void runEvaluation(next);
   }, [appLang, evaluationPending, payload, runEvaluation, view]);
 
-  const load = useCallback((p: VaccineSessionPayload) => {
+  const load = useCallback((p: VaccineSessionPayload, options?: { mock?: boolean }) => {
     cancelEvaluation();
+    setIsMockSession(options?.mock ?? usingMock);
     setP((old) => ({
       ...p,
       session_context: {
@@ -238,6 +246,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     setExtractionPending(false);
     setExtractionError(null);
     setFictionalDataConfirmed(false);
+    setIsMockSession(usingMock);
     setP((old) => {
       old.booklet_pages.forEach(
         (pg) => pg.src?.startsWith("blob:") && URL.revokeObjectURL(pg.src),
@@ -262,17 +271,24 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const select = useCallback(
-    (id: string | null) => {
+    (id: string | null, origin: SelectionOrigin = "panel") => {
       setSelectedId(id);
+      setSelectionOrigin(origin);
+      setSelectionSeq((seq) => seq + 1);
       if (!id) return;
-      const region =
-        payload.vaccinations_extracted.find((v) => v.id === id)?.source_region ??
-        Object.values(payload.patient_extracted).find(
-          (f) => typeof f === "object" && f !== null && "anchor_id" in f && f.anchor_id === id,
-        )?.source_region;
-      if (region) setActivePage(region.page_index);
+      if (origin === "booklet" && view === "review") {
+        setFocusIds([]);
+      }
+      if (origin === "panel") {
+        const region =
+          payload.vaccinations_extracted.find((v) => v.id === id)?.source_region ??
+          Object.values(payload.patient_extracted).find(
+            (f) => typeof f === "object" && f !== null && "anchor_id" in f && f.anchor_id === id,
+          )?.source_region;
+        if (region) setActivePage(region.page_index);
+      }
     },
-    [payload],
+    [payload, view],
   );
 
   const value = useMemo<Store>(
@@ -280,6 +296,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       payload,
       setPayload,
       load,
+      isMockSession,
       birthInput,
       setBirthInput,
       started,
@@ -301,6 +318,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       hoveredId,
       setHoveredId,
       selectedId,
+      selectionOrigin,
+      selectionSeq,
       select,
       focusIds,
       setFocusIds,
@@ -313,6 +332,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       payload,
       setPayload,
       load,
+      isMockSession,
       birthInput,
       started,
       evaluation,
@@ -328,6 +348,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       activePage,
       hoveredId,
       selectedId,
+      selectionOrigin,
+      selectionSeq,
       select,
       focusIds,
       reset,

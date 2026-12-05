@@ -85,7 +85,6 @@ export interface PatientExtracted {
 export interface VaccinationEntry {
   id: string;
   source: "ocr" | "manual";
-  in_core_scope: boolean;
   page_section: string;
   date_raw: string;
   date_parsed: string | null;

@@ -23,11 +23,41 @@ import { cn } from "@/lib/utils";
 
 interface Box {
   id: string;
+  label: string;
   region: Region;
   tone: "verified" | "review" | "unverifiable" | "neutral";
 }
 
 const IMAGE_TYPES = "image/jpeg,image/png";
+
+export function computeFitZoomScale(
+  region: Pick<Region, "width" | "height">,
+  viewport?: {
+    wrapperWidth: number;
+    wrapperHeight: number;
+    elWidth: number;
+    elHeight: number;
+    currentScale: number;
+  },
+): number {
+  const fitScale =
+    viewport &&
+    viewport.wrapperWidth > 0 &&
+    viewport.wrapperHeight > 0 &&
+    viewport.elWidth > 0 &&
+    viewport.elHeight > 0 &&
+    viewport.currentScale > 0
+      ? 0.85 *
+        Math.min(
+          viewport.wrapperWidth / (viewport.elWidth / viewport.currentScale),
+          viewport.wrapperHeight / (viewport.elHeight / viewport.currentScale),
+        )
+      : Math.min(
+          0.85 / Math.max(region.width, 0.01),
+          0.85 / Math.max(region.height, 0.01),
+        );
+  return Math.min(3, Math.max(0.8, Math.min(fitScale, Math.max(1.5, 0.65 * fitScale))));
+}
 
 function UploadNotice() {
   const { t, fictionalDataConfirmed, setFictionalDataConfirmed, extractionPending, extractionError } = useSession();
@@ -70,23 +100,13 @@ export function BookletStart() {
     void importBooklet(Array.from(list));
   };
 
-  const loadSample = async ({ id, canton, files }: (typeof BOOKLET_SAMPLES)[number]) => {
+  const loadSample = async ({ id }: (typeof BOOKLET_SAMPLES)[number]) => {
     setLoadingSample(true);
     setExtractionError(null);
     try {
-      if (usingMock) {
-        const { demoSession } = await import("@/mocks/sampleResponses");
-        load(demoSession(id));
-        return;
-      }
-      const images = await Promise.all(files.map(async (name) => {
-        const response = await fetch(`/booklets/${name}`, { signal: AbortSignal.timeout(10000) });
-        if (!response.ok) throw new Error("Sample image unavailable");
-        return new File([await response.blob()], name, { type: "image/jpeg" });
-      }));
-      await importBooklet(images, false, canton);
-    } catch {
-      setExtractionError("network_error");
+      // Temporary UI/UX test flow: load local mock data without calling any backend API.
+      const { demoSession } = await import("@/mocks/sampleResponses");
+      load(demoSession(id), { mock: true });
     } finally {
       setLoadingSample(false);
     }
@@ -137,7 +157,7 @@ export function BookletStart() {
         )}
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
-            <Button variant="outline" disabled={busy || (!usingMock && !fictionalDataConfirmed)}>
+            <Button variant="outline" disabled={busy}>
               <BookOpen /> {usingMock ? t.loadDemo : t.loadSample}
             </Button>
           </DropdownMenuTrigger>
@@ -195,20 +215,42 @@ export function BookletStart() {
 }
 
 export function BookletViewer() {
-  const { t, payload, activePage, setActivePage, hoveredId, selectedId, focusIds,
-    importBooklet, fictionalDataConfirmed, extractionPending, evaluationPending } = useSession();
+  const {
+    t,
+    payload,
+    activePage,
+    setActivePage,
+    hoveredId,
+    setHoveredId,
+    selectedId,
+    selectionSeq,
+    select,
+    focusIds,
+    importBooklet,
+    fictionalDataConfirmed,
+    extractionPending,
+    evaluationPending,
+    isMockSession,
+  } = useSession();
   const ref = useRef<ReactZoomPanPinchRef>(null);
   const addRef = useRef<HTMLInputElement>(null);
+  const pointerDownPos = useRef<{ x: number; y: number } | null>(null);
   const pages = payload.booklet_pages;
   const page = pages[activePage];
 
   const boxes = useMemo<Box[]>(() => {
     const out: Box[] = [];
     const pe = payload.patient_extracted;
-    for (const f of [pe.birth_date, pe.allergies, pe.remarks]) {
+    const patientFields = [
+      { field: pe.birth_date, label: t.birthDate },
+      { field: pe.allergies, label: t.allergies },
+      { field: pe.remarks, label: t.remarks },
+    ];
+    for (const { field: f, label } of patientFields) {
       if (f.source_region) {
         out.push({
           id: f.anchor_id,
+          label,
           region: f.source_region,
           tone: f.needs_review && !f.verified_by_pharmacist ? "review" : "neutral",
         });
@@ -218,6 +260,7 @@ export function BookletViewer() {
       if (!v.source_region || v.ignored) continue;
       out.push({
         id: v.id,
+        label: [v.date_raw, v.vaccine_raw].filter(Boolean).join(" · ") || v.page_section,
         region: v.source_region,
         tone: v.verified_by_pharmacist
           ? "verified"
@@ -229,28 +272,54 @@ export function BookletViewer() {
       });
     }
     return out;
-  }, [payload.patient_extracted, payload.vaccinations_extracted]);
+  }, [
+    payload.patient_extracted,
+    payload.vaccinations_extracted,
+    t.allergies,
+    t.birthDate,
+    t.remarks,
+  ]);
 
   const visible = useMemo(
     () => boxes.filter((b) => b.region.page_index === activePage),
     [boxes, activePage],
   );
 
-  // Click/select: switch page then pan + zoom to the box. Hover only highlights (no camera move).
+  const boxesRef = useRef<Box[]>(boxes);
+  useEffect(() => {
+    boxesRef.current = boxes;
+  }, [boxes]);
+
+  // Selection from either panel or booklet: smoothly pan & zoom so the entire clicked region fits in view.
+  // Hover only highlights without moving the camera; editing fields does not re-trigger zoom.
   useEffect(() => {
     if (!selectedId) return;
-    const box = boxes.find((b) => b.id === selectedId);
+    const box = boxesRef.current.find((b) => b.id === selectedId);
     if (!box || box.region.page_index !== activePage) return;
     const timer = window.setTimeout(() => {
       const el = document.getElementById(`box-${selectedId}`);
-      if (el) {
-        ref.current?.zoomToElement(el, Math.min(3, Math.max(1.5, 0.6 / box.region.width)), 300);
-      }
+      const ctrl = ref.current;
+      if (!el || !ctrl) return;
+      const wrapper = ctrl.instance.wrapperComponent;
+      const elRect = el.getBoundingClientRect();
+      const targetScale = computeFitZoomScale(
+        box.region,
+        wrapper
+          ? {
+              wrapperWidth: wrapper.clientWidth,
+              wrapperHeight: wrapper.clientHeight,
+              elWidth: elRect.width,
+              elHeight: elRect.height,
+              currentScale: ctrl.instance.state.scale,
+            }
+          : undefined,
+      );
+      ctrl.zoomToElement(el, targetScale, 300);
     }, 60);
     return () => window.clearTimeout(timer);
-  }, [selectedId, activePage, boxes]);
+  }, [selectedId, selectionSeq, activePage]);
 
-  const uploadDisabled = usingMock || !fictionalDataConfirmed || extractionPending || evaluationPending;
+  const uploadDisabled = usingMock || isMockSession || !fictionalDataConfirmed || extractionPending || evaluationPending;
   const addPages = (list: FileList | null) => {
     if (list?.length && !uploadDisabled) void importBooklet(Array.from(list), true);
   };
@@ -260,7 +329,7 @@ export function BookletViewer() {
       <div className="flex h-full min-h-[320px] flex-col items-center justify-center gap-3 rounded-lg border border-dashed bg-card p-6 text-center text-sm text-muted-foreground">
         <Keyboard className="size-6" />
         <p>{t.sidebar_no_booklet}</p>
-        {!usingMock && <UploadNotice />}
+        {!usingMock && !isMockSession && <UploadNotice />}
         <Button variant="outline" size="sm" disabled={uploadDisabled} onClick={() => addRef.current?.click()}>
           <Plus /> {t.addPage}
         </Button>
@@ -303,18 +372,51 @@ export function BookletViewer() {
               />
               {visible.map((b) => {
                 const activeId = hoveredId ?? selectedId;
-                const active = focusIds.length > 0 ? focusIds.includes(b.id) : b.id === activeId;
+                const active =
+                  focusIds.length > 0
+                    ? focusIds.includes(b.id) || b.id === activeId
+                    : b.id === activeId;
                 return (
                   <div
                     key={b.id}
                     id={`box-${b.id}`}
+                    role="button"
+                    tabIndex={0}
+                    aria-label={b.label}
+                    onMouseEnter={() => setHoveredId(b.id)}
+                    onMouseLeave={() => {
+                      if (hoveredId === b.id) setHoveredId(null);
+                    }}
+                    onMouseDown={(e) => {
+                      pointerDownPos.current = { x: e.clientX, y: e.clientY };
+                    }}
+                    onPointerDown={(e) => {
+                      if (Number.isFinite(e.clientX) && Number.isFinite(e.clientY)) {
+                        pointerDownPos.current = { x: e.clientX, y: e.clientY };
+                      }
+                    }}
+                    onClick={(e) => {
+                      const start = pointerDownPos.current;
+                      pointerDownPos.current = null;
+                      if (start && Math.hypot(e.clientX - start.x, e.clientY - start.y) > 6) {
+                        return;
+                      }
+                      e.stopPropagation();
+                      select(b.id, "booklet");
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" || e.key === " ") {
+                        e.preventDefault();
+                        select(b.id, "booklet");
+                      }
+                    }}
                     className={cn(
-                      "pointer-events-none absolute rounded-sm border-2 transition-all",
-                      b.tone === "verified" && "border-success/70",
+                      "pointer-events-auto absolute cursor-pointer rounded-sm border-2 transition-all active:!transform-none",
+                      b.tone === "verified" && "border-success/70 bg-success/5",
                       b.tone === "review" && "border-warning bg-warning/10",
                       b.tone === "unverifiable" && "border-danger bg-danger/10",
                       b.tone === "neutral" && "border-transparent",
-                      active && "border-info bg-info/15 ring-4 ring-info/30",
+                      active && "z-10 border-info bg-info/15 ring-4 ring-info/30",
                     )}
                     style={{
                       left: `${b.region.x * 100}%`,
@@ -397,7 +499,7 @@ export function BookletViewer() {
           }}
         />
       </div>
-      {!usingMock && <UploadNotice />}
+      {!usingMock && !isMockSession && <UploadNotice />}
     </div>
   );
 }

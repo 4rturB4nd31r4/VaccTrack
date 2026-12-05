@@ -6,7 +6,7 @@ import { SessionProvider, useSession } from "@/state/useSessionStore";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { useEffect } from "react";
-import { BookletViewer } from "@/components/BookletViewer";
+import { BookletViewer, computeFitZoomScale } from "@/components/BookletViewer";
 import { ExtractionTable, PatientPanel } from "@/components/ExtractionTable";
 import { TriagePanel } from "@/components/TriagePanel";
 import { VerdictDashboard } from "@/components/VerdictDashboard";
@@ -55,14 +55,51 @@ describe("VaccineNavigatorApp UI flow", () => {
   });
   afterEach(() => vi.unstubAllGlobals());
 
-  it("renders the start screen with reference date 05.12.2026 and language switcher", () => {
+  it("renders the start screen with reference date 05.12.2026, Team Amazon.ia footer, and no OpenAI mention", () => {
     render(<VaccineNavigatorApp />);
     expect(screen.getByText("Impf-Navigator")).toBeInTheDocument();
     expect(screen.getByText("05.12.2026")).toBeInTheDocument();
     expect(screen.getByText("Impfausweis hinzufügen")).toBeInTheDocument();
+    expect(screen.getByText(/© 2026 Team Amazon\.ia/)).toBeInTheDocument();
+    expect(screen.getByText(DICTS.de.footerAuthors)).toBeInTheDocument();
+    expect(screen.queryByText(/openai/i)).not.toBeInTheDocument();
   });
 
-  it("loads B3 allergies field, evaluates B3, updates triage without stale state, and opens Patient Mode", async () => {
+  it("loads a sample booklet locally with mock data without calling any backend API", async () => {
+    const fetcher = vi.fn(() => {
+      throw new Error("Backend should not be called in sample mock mode");
+    });
+    vi.stubGlobal("fetch", fetcher);
+
+    const copy = DICTS.de;
+    render(<VaccineNavigatorApp />);
+
+    // Sample button is enabled immediately without checking upload consent
+    const sampleBtn = screen.getByRole("button", { name: copy.loadSample });
+    expect(sampleBtn).toBeEnabled();
+    fireEvent.keyDown(sampleBtn, { key: "ArrowDown" });
+
+    const b2Item = await screen.findByRole("menuitem", { name: "B2 · NE" });
+    fireEvent.click(b2Item);
+
+    // Loaded B2 mock rows locally
+    expect(await screen.findByDisplayValue("Td-pur")).toBeInTheDocument();
+    for (const btn of screen.getAllByRole("button", { name: copy.confirm })) {
+      fireEvent.click(btn);
+    }
+
+    // Evaluate locally with mockEngine (zero fetch calls)
+    fireEvent.click(screen.getByRole("button", { name: copy.evaluate }));
+    expect(await screen.findByText("67")).toBeInTheDocument();
+    expect(screen.getByText(copy.mockNote)).toBeInTheDocument();
+
+    // Switch to Patient Mode locally
+    fireEvent.click(screen.getByRole("button", { name: copy.showPatient }));
+    expect(await screen.findByRole("heading", { level: 1 })).toHaveTextContent(/Impfstatus/);
+    expect(fetcher).not.toHaveBeenCalled();
+  });
+
+  it("loads B3 allergies field, evaluates B3, updates follow-up without stale state, and opens Patient Mode", async () => {
     const qc = new QueryClient();
     render(
       <QueryClientProvider client={qc}>
@@ -187,108 +224,273 @@ describe("VaccineNavigatorApp UI flow", () => {
     expect(allergiesBox?.className).not.toContain("border-info");
   });
 
-  it("renders the returned pharmacy decision and date reasoning for every vaccine, including uncertainty", async () => {
-    const response = computeAnalysis(demoSession("B2"));
-    response.vaccines = response.vaccines.map((vaccine, index) => ({
-      ...vaccine,
-      action_summary: `Clinical reason ${index}`,
-      next_dose_date: index === 0 ? "2027-04-12" : null,
-      pharmacy_permission: {
-        status: index === 0 ? "allowed" : index === 1 ? "not_allowed" : "doctor_needed",
-        label: analysisPermissionLabel("de", index === 0 ? "allowed" : index === 1 ? "not_allowed" : "doctor_needed"),
-        reason: `Administration reason ${index}`,
-      },
-      patient_explainer: `Patient explanation ${index}`,
-    }));
-    vi.stubGlobal("fetch", vi.fn(() => Promise.resolve(Response.json(response))));
-    render(<SessionProvider><TooltipProvider><DemoHarness id="B2" /></TooltipProvider></SessionProvider>);
-    fireEvent.click(await screen.findByRole("button", { name: DICTS.de.evaluate }));
-    expect(await screen.findByText(analysisText("de", "neutralNote"))).toBeInTheDocument();
-    expect(screen.getAllByRole("article")).toHaveLength(response.vaccines.length);
-    expect(screen.getByText(analysisPermissionLabel("de", "allowed"))).toBeInTheDocument();
-    expect(screen.getByText(analysisPermissionLabel("de", "not_allowed"))).toBeInTheDocument();
-    expect(screen.getByText("12.04.2027")).toBeInTheDocument();
-    expect(screen.getAllByText(analysisText("de", "noDate"))).toHaveLength(response.vaccines.length - 1);
-    for (let index = 0; index < response.vaccines.length; index++) {
-      expect(screen.getByText(`Administration reason ${index}`)).toBeInTheDocument();
-      expect(screen.getByText(`Clinical reason ${index}`)).toBeInTheDocument();
+  it("renders all extracted vaccines in a single list without tabs and highlights rows or patient textboxes when clicking booklet regions", async () => {
+    const qc = new QueryClient();
+    const Wrapper = () => {
+      const { load, setActivePage } = useSession();
+      useEffect(() => {
+        const s = demoSession("B1");
+        s.session_context.app_language = "en";
+        s.session_context.patient_language = "en";
+        // Make vac_02 green (confirmed) and vac_08 (bonus MMR-II on page 1) green, keep vac_01 orange (needs_review) and vac_12 red (unverifiable)
+        s.vaccinations_extracted = s.vaccinations_extracted.map((v) =>
+          v.id === "vac_02" || v.id === "vac_08" ? { ...v, verified_by_pharmacist: true } : v,
+        );
+        // Make allergies orange (needs_review) on page 0
+        s.patient_extracted.allergies = {
+          ...s.patient_extracted.allergies,
+          value: "Penicillin?",
+          needs_review: true,
+          read_status: "needs_review",
+          verified_by_pharmacist: false,
+        };
+        load(s);
+      }, [load]);
+      return (
+        <>
+          <button type="button" onClick={() => setActivePage(1)}>
+            go-page-2
+          </button>
+          <BookletViewer />
+          <PatientPanel />
+          <ExtractionTable />
+          <TriagePanel />
+        </>
+      );
+    };
+
+    render(
+      <QueryClientProvider client={qc}>
+        <SessionProvider>
+          <TooltipProvider>
+            <Wrapper />
+          </TooltipProvider>
+        </SessionProvider>
+      </QueryClientProvider>,
+    );
+
+    // 1. Single unified table (no tablist) includes both core and non-core vaccines (e.g. MMR-II)
+    const orangeVacBox = await screen.findByRole("button", { name: "16.6.92 · DiTePer + Polio" });
+    expect(screen.queryByRole("tablist")).not.toBeInTheDocument();
+    expect(document.getElementById("panel-vac_08")).not.toBeNull();
+    fireEvent.mouseDown(orangeVacBox, { clientX: 10, clientY: 10 });
+    fireEvent.click(orangeVacBox, { clientX: 10, clientY: 10 });
+    expect(document.getElementById("panel-vac_01")?.className).toContain("bg-info-soft");
+
+    // 2. Dragging across green box (> 6px) must NOT change selection
+    const greenVacBox = screen.getByRole("button", { name: "20.8.92 · DiTePer + Polio" });
+    fireEvent.mouseDown(greenVacBox, { clientX: 10, clientY: 10 });
+    fireEvent.click(greenVacBox, { clientX: 40, clientY: 10 });
+    expect(document.getElementById("panel-vac_01")?.className).toContain("bg-info-soft");
+    expect(document.getElementById("panel-vac_02")?.className).not.toContain("bg-info-soft");
+
+    // 3. Genuine click on green verified box (vac_02) -> highlights vac_02 row on right panel
+    fireEvent.mouseDown(greenVacBox, { clientX: 10, clientY: 10 });
+    fireEvent.click(greenVacBox, { clientX: 12, clientY: 11 });
+    expect(document.getElementById("panel-vac_02")?.className).toContain("bg-info-soft");
+    expect(document.getElementById("panel-vac_01")?.className).not.toContain("bg-info-soft");
+
+    // 4. Hover & click neutral (non-permanently highlighted) Remarks field -> previews blue on hover and selects on click
+    const remarksBox = screen.getByRole("button", { name: DICTS.de.remarks });
+    fireEvent.mouseEnter(remarksBox);
+    expect(remarksBox.className).toContain("border-info");
+    expect(document.getElementById("panel-patient_remarks")?.className).toContain("bg-info-soft");
+    fireEvent.mouseDown(remarksBox, { clientX: 5, clientY: 5 });
+    fireEvent.click(remarksBox, { clientX: 5, clientY: 5 });
+    fireEvent.mouseLeave(remarksBox);
+    expect(document.getElementById("panel-patient_remarks")?.className).toContain("bg-info-soft");
+
+    // 4b. Hover & click neutral (non-permanently highlighted) vaccination row (vac_03) -> previews blue and selects row on right panel
+    const neutralVacBox = screen.getByRole("button", { name: "22.10.92 · DiTePer + Polio" });
+    expect(neutralVacBox.className).toContain("border-transparent");
+    fireEvent.mouseEnter(neutralVacBox);
+    expect(neutralVacBox.className).toContain("border-info");
+    expect(document.getElementById("panel-vac_03")?.className).toContain("bg-info-soft");
+    fireEvent.mouseDown(neutralVacBox, { clientX: 8, clientY: 8 });
+    fireEvent.click(neutralVacBox, { clientX: 8, clientY: 8 });
+    fireEvent.mouseLeave(neutralVacBox);
+    expect(document.getElementById("panel-vac_03")?.className).toContain("bg-info-soft");
+
+    // 5. Click orange patient field box (Allergies) -> highlights Allergies card on right panel
+    const allergiesBox = screen.getByRole("button", { name: DICTS.de.allergies });
+    fireEvent.mouseDown(allergiesBox, { clientX: 5, clientY: 5 });
+    fireEvent.click(allergiesBox, { clientX: 5, clientY: 5 });
+    expect(document.getElementById("panel-patient_allergies")?.className).toContain("bg-info-soft");
+
+    // 6. Switch to page 2: click red unverifiable box (vac_12) -> highlights vac_12 row
+    fireEvent.click(screen.getByRole("button", { name: "go-page-2" }));
+    const redBox = await screen.findByRole("button", { name: "19/1.16 · FSME Immun" });
+    fireEvent.mouseDown(redBox, { clientX: 10, clientY: 10 });
+    fireEvent.click(redBox, { clientX: 10, clientY: 10 });
+    expect(document.getElementById("panel-vac_12")?.className).toContain("bg-info-soft");
+
+    // 7. Click green non-core vaccine box (vac_08, MMR-II) -> highlights row directly in the unified table
+    const bonusBox = screen.getByRole("button", { name: "28.5.93 · MMR-II" });
+    fireEvent.mouseDown(bonusBox, { clientX: 10, clientY: 10 });
+    fireEvent.click(bonusBox, { clientX: 10, clientY: 10 });
+    expect(document.getElementById("panel-vac_08")?.className).toContain("bg-info-soft");
+  });
+
+  it("computes a fit zoom scale that keeps the entire clicked region inside the viewport", () => {
+    // Wide Allergies box when viewport is already zoomed to 2.5x: unscaled element is 210x51 inside 500x500
+    const allergiesScale = computeFitZoomScale(
+      { width: 0.42, height: 0.14 },
+      { wrapperWidth: 500, wrapperHeight: 500, elWidth: 525, elHeight: 127.5, currentScale: 2.5 },
+    );
+    expect(210 * allergiesScale).toBeLessThanOrEqual(500 * 0.85 + 0.01);
+    expect(51 * allergiesScale).toBeLessThanOrEqual(500 * 0.85 + 0.01);
+    expect(allergiesScale).toBeGreaterThanOrEqual(1.5);
+
+    // Tall region inside a shorter viewport: unscaled element is 225x260 inside 500x320
+    const tallScale = computeFitZoomScale(
+      { width: 0.45, height: 0.7 },
+      { wrapperWidth: 500, wrapperHeight: 320, elWidth: 225, elHeight: 260, currentScale: 1 },
+    );
+    expect(225 * tallScale).toBeLessThanOrEqual(500 * 0.85 + 0.01);
+    expect(260 * tallScale).toBeLessThanOrEqual(320 * 0.85 + 0.01);
+
+    // Compact field (Date of birth) zooms in cleanly without exceeding max 3x
+    const dobScale = computeFitZoomScale(
+      { width: 0.2, height: 0.05 },
+      { wrapperWidth: 500, wrapperHeight: 500, elWidth: 100, elHeight: 18, currentScale: 1 },
+    );
+    expect(dobScale).toBeGreaterThan(2);
+    expect(dobScale).toBeLessThanOrEqual(3);
+  });
+
+  it("confirms both patient fields and vaccinations with Confirm all, while preserving ignored rows", async () => {
+    const qc = new QueryClient();
+    const copy = DICTS.de;
+    const Wrapper = () => {
+      const { load } = useSession();
+      useEffect(() => {
+        const s = demoSession("B3");
+        s.patient_extracted.birth_date = {
+          ...s.patient_extracted.birth_date,
+          needs_review: true,
+          read_status: "needs_review",
+          verified_by_pharmacist: false,
+        };
+        s.patient_extracted.allergies = {
+          ...s.patient_extracted.allergies,
+          needs_review: true,
+          read_status: "needs_review",
+          verified_by_pharmacist: false,
+        };
+        // Ignore the first row to verify Confirm all does not un-ignore it
+        s.vaccinations_extracted = s.vaccinations_extracted.map((v, i) =>
+          i === 0 ? { ...v, ignored: true } : v,
+        );
+        load(s);
+      }, [load]);
+      return (
+        <>
+          <PatientPanel />
+          <ExtractionTable />
+          <TriagePanel />
+        </>
+      );
+    };
+
+    render(
+      <QueryClientProvider client={qc}>
+        <SessionProvider>
+          <TooltipProvider>
+            <Wrapper />
+          </TooltipProvider>
+        </SessionProvider>
+      </QueryClientProvider>,
+    );
+
+    const confirmAllBtn = await screen.findByRole("button", { name: copy.confirmAll });
+    const analyseBtn = screen.getByRole("button", { name: copy.evaluate });
+    expect(confirmAllBtn).toBeEnabled();
+    expect(analyseBtn).toBeDisabled();
+    expect(screen.getAllByRole("button", { name: copy.confirm }).length).toBeGreaterThan(2);
+
+    fireEvent.click(confirmAllBtn);
+
+    expect(confirmAllBtn).toBeDisabled();
+    expect(screen.queryByRole("button", { name: copy.confirm })).not.toBeInTheDocument();
+    // Ignored row stays ignored (Restore button still shown)
+    expect(screen.getByRole("button", { name: copy.restore })).toBeInTheDocument();
+    expect(analyseBtn).toBeEnabled();
+  });
+
+  it("keeps triage defaults as Not asked and vaccines all selected, and switches triage with All No / All Not asked", async () => {
+    const qc = new QueryClient();
+    const copy = DICTS.de;
+    render(
+      <QueryClientProvider client={qc}>
+        <SessionProvider>
+          <TooltipProvider>
+            <DemoHarness id="B2" />
+          </TooltipProvider>
+        </SessionProvider>
+      </QueryClientProvider>,
+    );
+
+    await screen.findByDisplayValue("Td-pur");
+
+    // Default: all 9 tri-state questions are "Not asked", prescription is "No"
+    const allNotAskedBtn = screen.getByRole("button", { name: copy.allNotAsked });
+    const allNoBtn = screen.getByRole("button", { name: copy.allNo });
+    expect(allNotAskedBtn).toBeDisabled();
+    expect(allNoBtn).toBeEnabled();
+
+    const pregnantGroup = screen.getByRole("radiogroup", { name: copy.q_is_pregnant });
+    const prescriptionGroup = screen.getByRole("radiogroup", { name: copy.q_has_medical_prescription });
+    expect(within(pregnantGroup).getByRole("radio", { name: copy.notAsked })).toHaveAttribute(
+      "aria-checked",
+      "true",
+    );
+    expect(within(prescriptionGroup).getByRole("radio", { name: copy.no })).toHaveAttribute(
+      "aria-checked",
+      "true",
+    );
+
+    // Default: all 8 core vaccines to check remain selected
+    const requestedHeading = screen.getByText(copy.requested);
+    const vaccineChips = requestedHeading.parentElement?.querySelectorAll("button") ?? [];
+    expect(vaccineChips).toHaveLength(8);
+    for (const chip of vaccineChips) {
+      expect(chip.className).toContain("bg-ink");
     }
-    fireEvent.click(screen.getByRole("button", { name: DICTS.de.showPatient }));
-    expect(screen.getByText("Patient explanation 0")).toBeInTheDocument();
-  });
 
-  it("retains reviewed inputs after an evaluation failure and permits a retry from the results screen", async () => {
-    const session = demoSession("B2");
-    session.booklet_pages = session.booklet_pages.slice(0, 1);
-    session.vaccinations_extracted = [];
-    vi.stubGlobal("fetch", vi.fn((url: string) => Promise.resolve(url === "/api/v1/extract"
-      ? Response.json(session)
-      : Response.json({ error: "evaluation_not_configured" }, { status: 503 }))));
-    vi.stubGlobal("URL", class extends URL {
-      static override createObjectURL() { return "blob:reviewed-page"; }
-    });
-    const { container } = render(<VaccineNavigatorApp />);
-    fireEvent.click(screen.getByRole("checkbox", { name: DICTS.de.fictionalConfirmed }));
-    fireEvent.change(container.querySelector("input[type=file]")!, {
-      target: { files: [new File(["page"], "page.jpg", { type: "image/jpeg" })] },
-    });
-    await screen.findByRole("button", { name: DICTS.de.evaluate });
-    const allergy = document.querySelectorAll("textarea")[0]!;
-    fireEvent.change(allergy, { target: { value: "Confirmed allergy detail" } });
-    fireEvent.click(screen.getByRole("button", { name: DICTS.de.evaluate }));
-    expect(await screen.findByRole("alert")).toHaveTextContent(DICTS.de.api_evaluation_not_configured);
-    expect(screen.getByRole("button", { name: DICTS.de.evaluate })).toBeEnabled();
-    fireEvent.click(screen.getByRole("button", { name: DICTS.de.backToReview }));
-    expect(screen.getByDisplayValue("Confirmed allergy detail")).toBeInTheDocument();
-  });
+    // Select Yes on chronic condition + prescription, then click All No -> everything switches to No
+    const chronicGroup = screen.getByRole("radiogroup", { name: copy.q_has_chronic_condition });
+    fireEvent.click(within(chronicGroup).getByRole("radio", { name: copy.yes }));
+    fireEvent.click(within(prescriptionGroup).getByRole("radio", { name: copy.yes }));
+    expect(screen.getByText(`${copy.riskConditions}:`)).toBeInTheDocument();
 
-  it("aborts an outdated assessment when inputs change and ignores a late response", async () => {
-    let resolve!: (response: Response) => void;
-    vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>((done) => { resolve = done; })));
-    const { result } = renderHook(() => useSession(), { wrapper: SessionProvider });
-    const session = demoSession("B2");
-    act(() => result.current.load(session));
-    let pending!: Promise<void>;
-    act(() => { pending = result.current.runEvaluation(); });
-    expect(result.current.view).toBe("verdict");
-    expect(result.current.evaluationPending).toBe(true);
-    const signal = vi.mocked(fetch).mock.calls[0]?.[1]?.signal;
-    act(() => result.current.setPayload((old) => ({
-      ...old,
-      session_context: { ...old.session_context, pharmacy_canton: "GE" },
-    })));
-    expect(signal?.aborted).toBe(true);
-    await act(async () => {
-      resolve(Response.json(computeAnalysis(session)));
-      await pending;
-    });
-    expect(result.current.view).toBe("review");
-    expect(result.current.evaluation).toBeNull();
-    expect(result.current.payload.session_context.pharmacy_canton).toBe("GE");
-  });
+    fireEvent.click(allNoBtn);
+    expect(allNoBtn).toBeDisabled();
+    expect(allNotAskedBtn).toBeEnabled();
+    expect(screen.queryByText(`${copy.riskConditions}:`)).not.toBeInTheDocument();
+    expect(within(pregnantGroup).getByRole("radio", { name: copy.no })).toHaveAttribute(
+      "aria-checked",
+      "true",
+    );
+    expect(within(chronicGroup).getByRole("radio", { name: copy.no })).toHaveAttribute(
+      "aria-checked",
+      "true",
+    );
+    expect(within(prescriptionGroup).getByRole("radio", { name: copy.no })).toHaveAttribute(
+      "aria-checked",
+      "true",
+    );
 
-  it("invalidates results when adding OCR pages and preserves conflicting patient text for review", async () => {
-    const initial = demoSession("B3");
-    const incoming = demoSession("B2");
-    incoming.booklet_pages = incoming.booklet_pages.slice(0, 1);
-    incoming.patient_extracted.allergies.value = "Additional allergy from new page";
-    incoming.patient_extracted.remarks.value = "Additional clinical remark";
-    initial.patient_extracted.remarks.value = "Original clinical remark";
-    vi.stubGlobal("fetch", vi.fn((url: string, init?: RequestInit) => url === "/api/v1/extract"
-      ? Promise.resolve(Response.json(incoming)) : evaluateRequest(init)));
-    vi.stubGlobal("URL", class extends URL {
-      static override createObjectURL() { return "blob:added-page"; }
-    });
-    const { result } = renderHook(() => useSession(), { wrapper: SessionProvider });
-    act(() => { result.current.load(initial); result.current.setFictionalDataConfirmed(true); });
-    await act(() => result.current.runEvaluation());
-    expect(result.current.evaluation).not.toBeNull();
-    await act(() => result.current.importBooklet([new File(["page"], "page.jpg", { type: "image/jpeg" })], true));
-    expect(result.current.evaluation).toBeNull();
-    expect(result.current.view).toBe("review");
-    expect(result.current.payload.patient_extracted.allergies).toMatchObject({
-      value: "Penicillin?\nAdditional allergy from new page", needs_review: true, verified_by_pharmacist: false,
-    });
-    expect(result.current.payload.patient_extracted.remarks.value).toBe("Original clinical remark\nAdditional clinical remark");
+    // Click All Not asked -> restores all tri-state clinical questions to Not asked
+    fireEvent.click(allNotAskedBtn);
+    expect(allNotAskedBtn).toBeDisabled();
+    expect(allNoBtn).toBeEnabled();
+    expect(within(pregnantGroup).getByRole("radio", { name: copy.notAsked })).toHaveAttribute(
+      "aria-checked",
+      "true",
+    );
+    expect(within(chronicGroup).getByRole("radio", { name: copy.notAsked })).toHaveAttribute(
+      "aria-checked",
+      "true",
+    );
   });
 });

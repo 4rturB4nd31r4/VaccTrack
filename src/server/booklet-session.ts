@@ -24,7 +24,6 @@ const ANTIGEN_CODES: Readonly<Record<string, string>> = {
   MUMPS: "MMR",
   RUBELLA: "MMR",
 };
-const CORE_ANTIGENS = new Set(["d", "T", "pa", "IPV", "FSME", "COVID19", "INFLUENZA", "HZ", "PNEUMO", "MEN_ACWY", "MEN_B", "RSV"]);
 
 function areaOnPage(area: VisionRegion | null | undefined, page_index: number): Region | null {
   if (!area || area.x >= 1 || area.y >= 1 || area.width <= 0 || area.height <= 0 ||
@@ -52,7 +51,6 @@ function wireDose(dose: ExtractedDose, index: number, reviewNote: string): Vacci
   return {
     id: "page_" + index + "_" + dose.id,
     source: "ocr",
-    in_core_scope: antigens.length === 0 || antigens.some((antigen) => CORE_ANTIGENS.has(antigen)),
     page_section: dose.page_section ?? "—",
     date_raw: dose.date_raw ?? "",
     date_parsed: parsedDate,

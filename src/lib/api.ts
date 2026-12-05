@@ -109,9 +109,14 @@ export async function extract(
 export async function evaluate(
   session: VaccineSessionPayload,
   signal?: AbortSignal,
-): Promise<AnalysisResponse> {
+  forceMock = false,
+): Promise<EvaluationResponse> {
   const wire = toWirePayload(session);
-  const response = await json("/api/v1/evaluate", {
+  if (usingMock || forceMock) {
+    const { mockEvaluate } = await import("@/mocks/mockEngine");
+    return mockEvaluate(wire);
+  }
+  return json("/api/v1/evaluate", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(wire),

@@ -1,11 +1,12 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   ArrowDown,
   ArrowUp,
   ArrowUpDown,
   Check,
+  CheckCheck,
   EyeOff,
   Lock,
   Merge,
@@ -17,7 +18,6 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { useSession } from "@/state/useSessionStore";
 import type { ExtractedField, VaccinationEntry } from "@/types/contract";
@@ -25,7 +25,7 @@ import { formatSwissDate, maskSwissDate, parseRawDate, parseSwissDate } from "@/
 import { Textarea } from "@/components/ui/textarea";
 import { READ_LABELS, fmt } from "@/lib/i18n";
 import { OCR_COPY } from "@/lib/ocrCopy";
-import { rowBlocks } from "@/lib/review";
+import { confirmAllEntries, hasUnconfirmedEntries, isRowConfirmable, rowBlocks } from "@/lib/review";
 import { inferAntigensFromLabel } from "@/lib/vaccineMap";
 import { cn } from "@/lib/utils";
 
@@ -73,13 +73,14 @@ function PatientField({
     });
   return (
     <div
+      id={`panel-${f.anchor_id}`}
       onMouseEnter={() => setHoveredId(f.anchor_id)}
       onMouseLeave={() => setHoveredId(null)}
       onFocus={() => select(f.source_region ? f.anchor_id : null)}
       className={cn(
         "rounded-md border p-2.5 transition-colors",
         flagged && "border-warning bg-warning-soft",
-        isActive && "border-info",
+        isActive && "border-info bg-info-soft ring-2 ring-info/30",
       )}
     >
       <div className="mb-1 flex items-center justify-between gap-2">
@@ -126,9 +127,20 @@ function PatientField({
 }
 
 export function PatientPanel() {
-  const { t, payload, setPayload, birthInput, setBirthInput } = useSession();
+  const { t, payload, setPayload, birthInput, setBirthInput, selectedId, selectionOrigin, selectionSeq } =
+    useSession();
   const pe = payload.patient_extracted;
   const iso = parseSwissDate(birthInput);
+
+  useEffect(() => {
+    if (selectionOrigin !== "booklet" || !selectedId) return;
+    const isPatientField = [pe.birth_date.anchor_id, pe.allergies.anchor_id, pe.remarks.anchor_id].includes(
+      selectedId,
+    );
+    if (!isPatientField) return;
+    const el = document.getElementById(`panel-${selectedId}`);
+    el?.scrollIntoView?.({ behavior: "smooth", block: "center" });
+  }, [pe.allergies.anchor_id, pe.birth_date.anchor_id, pe.remarks.anchor_id, selectedId, selectionOrigin, selectionSeq]);
   const setText = (k: "allergies" | "remarks", v: string) =>
     setPayload((p) => ({
       ...p,
@@ -234,6 +246,7 @@ function Row({ v, dup }: { v: VaccinationEntry; dup: VaccinationEntry | undefine
 
   return (
     <tr
+      id={`panel-${v.id}`}
       onMouseEnter={() => setHoveredId(v.id)}
       onMouseLeave={() => setHoveredId(null)}
       onFocus={() => select(v.source_region ? v.id : null)}
@@ -243,7 +256,7 @@ function Row({ v, dup }: { v: VaccinationEntry; dup: VaccinationEntry | undefine
         tone === "review" && "bg-warning-soft shadow-[inset_3px_0_0_var(--warning)]",
         tone === "bad" && "bg-danger-soft shadow-[inset_3px_0_0_var(--danger)]",
         tone === "ignored" && "opacity-45",
-        active && "bg-info-soft shadow-[inset_3px_0_0_var(--info)]",
+        active && "bg-info-soft shadow-[inset_3px_0_0_var(--info)] ring-1 ring-inset ring-info/40",
         v.source_region && "cursor-pointer",
       )}
     >
@@ -284,14 +297,12 @@ function Row({ v, dup }: { v: VaccinationEntry; dup: VaccinationEntry | undefine
           onClick={(e) => e.stopPropagation()}
           onChange={(e) => {
             const nextLabel = e.target.value;
-            const inferred = inferAntigensFromLabel(nextLabel);
             update({
               vaccine_raw: nextLabel,
               verified_by_pharmacist: false,
               read_status: "needs_review",
               needs_review: true,
-              mapped_antigens: inferred?.mapped_antigens ?? [],
-              in_core_scope: inferred?.in_core_scope ?? true,
+              mapped_antigens: inferAntigensFromLabel(nextLabel) ?? [],
             });
           }}
           className="h-8 bg-card text-sm"
@@ -382,7 +393,7 @@ function Row({ v, dup }: { v: VaccinationEntry; dup: VaccinationEntry | undefine
             <span className="text-[11px] text-warning">{OCR_COPY[appLang].row}</span>
           )}
           <div className="flex flex-wrap gap-1" onClick={(e) => e.stopPropagation()}>
-            {!v.ignored && !v.verified_by_pharmacist && (v.vaccine_raw.trim() || v.date_raw.trim()) && (
+            {isRowConfirmable(v) && (
               <Button
                 size="sm"
                 className="h-7 px-2 text-xs"
@@ -543,12 +554,24 @@ function RowsTable({ rows }: { rows: VaccinationEntry[] }) {
 }
 
 export function ExtractionTable() {
-  const { t, appLang, payload, setPayload } = useSession();
+  const { t, appLang, payload, setPayload, selectedId, selectionOrigin, selectionSeq } = useSession();
   const rows = payload.vaccinations_extracted;
+  const canConfirmAll = hasUnconfirmedEntries(payload);
   const warnings = payload.extraction_warning_codes?.map((code) => OCR_COPY[appLang][code])
     ?? payload.extraction_warnings ?? [];
-  const core = rows.filter((r) => r.in_core_scope);
-  const other = rows.filter((r) => !r.in_core_scope);
+
+  useEffect(() => {
+    if (selectionOrigin !== "booklet" || !selectedId) return;
+    const match = rows.find((r) => r.id === selectedId);
+    if (!match) return;
+    const frame = window.requestAnimationFrame(() => {
+      document.getElementById(`panel-${match.id}`)?.scrollIntoView?.({
+        behavior: "smooth",
+        block: "center",
+      });
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [rows, selectedId, selectionOrigin, selectionSeq]);
   const addRow = () =>
     setPayload((p) => ({
       ...p,
@@ -557,7 +580,6 @@ export function ExtractionTable() {
         {
           id: `man_${crypto.randomUUID()}`,
           source: "manual",
-          in_core_scope: true,
           page_section: "—",
           date_raw: "",
           date_parsed: null,
@@ -585,29 +607,28 @@ export function ExtractionTable() {
           {warnings.map((warning) => <li key={warning}>{warning}</li>)}
         </ul>
       )}
-      <Tabs defaultValue="core">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <TabsList>
-            <TabsTrigger value="core">
-              {t.vaccinations}{" "}
-              <span className="ml-1 font-mono text-xs text-muted-foreground">{core.length}</span>
-            </TabsTrigger>
-            <TabsTrigger value="other">
-              {t.otherVaccines}{" "}
-              <span className="ml-1 font-mono text-xs text-muted-foreground">{other.length}</span>
-            </TabsTrigger>
-          </TabsList>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="flex items-center gap-2 text-sm font-semibold uppercase tracking-wide text-muted-foreground">
+          {t.vaccinations}
+          <span className="rounded bg-secondary px-1.5 py-0.5 font-mono text-xs text-foreground">
+            {rows.length}
+          </span>
+        </h2>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            size="sm"
+            variant="secondary"
+            disabled={!canConfirmAll}
+            onClick={() => setPayload(confirmAllEntries)}
+          >
+            <CheckCheck /> {t.confirmAll}
+          </Button>
           <Button size="sm" variant="outline" onClick={addRow}>
             <Plus /> {t.addRow}
           </Button>
         </div>
-        <TabsContent value="core">
-          <RowsTable rows={core} />
-        </TabsContent>
-        <TabsContent value="other">
-          <RowsTable rows={other} />
-        </TabsContent>
-      </Tabs>
+      </div>
+      <RowsTable rows={rows} />
     </section>
   );
 }

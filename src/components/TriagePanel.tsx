@@ -27,7 +27,7 @@ import {
 } from "@/types/contract";
 import { cn } from "@/lib/utils";
 
-const QUESTIONS: Exclude<TriageBoolField, "has_confirmed_covid19_infection_last_six_months">[] = [
+const TRISTATE_QUESTIONS = [
   "is_pregnant",
   "is_immunocompromised",
   "has_autoimmune_disease",
@@ -37,8 +37,21 @@ const QUESTIONS: Exclude<TriageBoolField, "has_confirmed_covid19_infection_last_
   "is_post_exposure",
   "lives_or_visits_fsme_risk_area",
   "close_contact_infant_under_6m",
+] as const satisfies readonly Exclude<
+  TriageBoolField,
+  "has_medical_prescription" | "has_confirmed_covid19_infection_last_six_months"
+>[];
+
+const QUESTIONS: Exclude<TriageBoolField, "has_confirmed_covid19_infection_last_six_months">[] = [
+  ...TRISTATE_QUESTIONS,
   "has_medical_prescription",
 ];
+const ALL_NOT_ASKED_PATCH = Object.fromEntries(
+  TRISTATE_QUESTIONS.map((q) => [q, null]),
+) as Record<(typeof TRISTATE_QUESTIONS)[number], null>;
+const ALL_NO_PATCH = Object.fromEntries(
+  TRISTATE_QUESTIONS.map((q) => [q, false]),
+) as Record<(typeof TRISTATE_QUESTIONS)[number], false>;
 const RISKS = ["diabetes", "heart", "lung", "kidney", "liver", "asplenia", "cancer"] as const;
 const RISK_LABEL: Record<(typeof RISKS)[number], Record<Lang, string>> = {
   diabetes: { de: "Diabetes", fr: "Diabète", en: "Diabetes", it: "Diabete" },
@@ -175,6 +188,26 @@ export function TriagePanel() {
   const setTri = (patch: Partial<typeof tri>) =>
     setPayload((p) => ({ ...p, pharmacist_triage: { ...p.pharmacist_triage, ...patch } }));
   const inferred = payload.patient_extracted.inferred_canton_from_zip;
+  const allNotAsked =
+    TRISTATE_QUESTIONS.every((q) => tri[q] === null) &&
+    tri.risk_conditions.length === 0 &&
+    (tri.has_confirmed_covid19_infection_last_six_months ?? null) === null;
+  const allNo =
+    TRISTATE_QUESTIONS.every((q) => tri[q] === false) &&
+    tri.has_medical_prescription === false &&
+    tri.risk_conditions.length === 0;
+  const setAllNotAsked = () =>
+    setTri({
+      ...ALL_NOT_ASKED_PATCH,
+      has_confirmed_covid19_infection_last_six_months: undefined,
+      risk_conditions: [],
+    });
+  const setAllNo = () =>
+    setTri({
+      ...ALL_NO_PATCH,
+      has_medical_prescription: false,
+      risk_conditions: [],
+    });
 
   const msgs = [
     b.noCanton && t.b_canton,
@@ -242,9 +275,33 @@ export function TriagePanel() {
       )}
 
       <div>
-        <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-          {t.triage}
-        </h3>
+        <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+          <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+            {t.triage}
+          </h3>
+          <div className="flex flex-wrap items-center gap-1.5">
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              className="h-7 px-2.5 text-xs"
+              disabled={allNotAsked}
+              onClick={setAllNotAsked}
+            >
+              {t.allNotAsked}
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              className="h-7 px-2.5 text-xs"
+              disabled={allNo}
+              onClick={setAllNo}
+            >
+              {t.allNo}
+            </Button>
+          </div>
+        </div>
         <div className="grid gap-x-6 gap-y-1.5 md:grid-cols-2">
           {QUESTIONS.map((q) => (
             <div

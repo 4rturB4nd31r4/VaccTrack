@@ -103,18 +103,9 @@ describe("GSK fictional booklets (B1–B5) consistency", () => {
   });
 
   it("maps manual Swiss vaccine brand labels to canonical antigens", () => {
-    expect(inferAntigensFromLabel("Boostrix")).toEqual({
-      mapped_antigens: ["d", "T", "pa"],
-      in_core_scope: true,
-    });
-    expect(inferAntigensFromLabel("Bexsero")).toEqual({
-      mapped_antigens: ["MEN_B"],
-      in_core_scope: true,
-    });
-    expect(inferAntigensFromLabel("Gardasil 9")).toEqual({
-      mapped_antigens: ["HPV"],
-      in_core_scope: false,
-    });
+    expect(inferAntigensFromLabel("Boostrix")).toEqual(["d", "T", "pa"]);
+    expect(inferAntigensFromLabel("Bexsero")).toEqual(["MEN_B"]);
+    expect(inferAntigensFromLabel("Gardasil 9")).toEqual(["HPV"]);
   });
 });
 
