@@ -297,9 +297,11 @@ export function buildAnalysisResponse(
         ? "due_now"
         : next
           ? "scheduled_future"
-          : assessment.status === "not_recommended"
-            ? "not_indicated"
-            : "completed_no_booster";
+          : assessment.status === "catch_up_needed"
+            ? "due_now"
+            : assessment.status === "not_recommended"
+              ? "not_indicated"
+              : "completed_no_booster";
     const nextDueDate = decisionCode === "scheduled_future" ? next : null;
     const nextDueLabel = formatNextDueLabel(lang, decisionCode, nextDueDate);
     return {

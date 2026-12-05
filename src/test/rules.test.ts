@@ -38,6 +38,11 @@ import {
 import { cantonFromSwissPostcode } from "@/lib/swissPostcodes";
 import { findExcipientMatches } from "@/lib/excipients";
 import {
+  cantonChecksAutoimmune,
+  getVisibleTriageGroups,
+  isPregnancyApplicable,
+} from "@/lib/triageRules";
+import {
   granularStatusLabel,
   resolveGranularStatus,
 } from "@/lib/analysis-copy";
@@ -1075,5 +1080,105 @@ describe("Cantonal & federal rules matrix (freeze 02.12.2026)", () => {
       expect(a?.abstained).toBe(b?.abstained);
       expect(a?.citations.map((c) => c.source_id)).toEqual(b?.citations.map((c) => c.source_id));
     }
+  });
+});
+
+describe("Contextual triage filtering, ordering, and age > 55 pregnancy rules", () => {
+  it("hides autoimmune question only in verified cantons that do not exclude autoimmune disease", () => {
+    for (const canton of ["BL", "BS", "GE", "TG", "TI"]) {
+      expect(cantonChecksAutoimmune(canton)).toBe(false);
+    }
+    for (const canton of ["ZH", "AR", "SG", "BE", "LU", "NE", "VS", "VD", "AG", "FR"]) {
+      expect(cantonChecksAutoimmune(canton)).toBe(true);
+    }
+  });
+
+  it("filters non-applicable questions by age, canton, and selected vaccines in clinical conversation order", () => {
+    const filtered = getVisibleTriageGroups({
+      age: 72,
+      canton: "BS",
+      requestedVaccines: ["influenza"],
+      triage: { is_pregnant: null },
+    });
+    expect(filtered.groups.map((g) => g.id)).toEqual(["safety", "vaccine", "prescription"]);
+    expect(filtered.visibleFields).toEqual([
+      "has_severe_vaccine_allergy",
+      "has_acute_severe_illness",
+      "is_immunocompromised",
+      "is_post_exposure",
+      "has_chronic_condition",
+      "has_medical_prescription",
+    ]);
+    expect(filtered.hiddenCount).toBe(5);
+
+    const youngZhAll = getVisibleTriageGroups({
+      age: 34,
+      canton: "ZH",
+      requestedVaccines: ["influenza", "covid19", "fsme", "dt_dtpa"],
+      triage: { is_pregnant: null },
+    });
+    expect(youngZhAll.hiddenCount).toBe(0);
+    expect(youngZhAll.groups[0]?.fields).toEqual([
+      "has_severe_vaccine_allergy",
+      "has_acute_severe_illness",
+      "is_immunocompromised",
+      "is_pregnant",
+      "has_autoimmune_disease",
+      "is_post_exposure",
+    ]);
+    expect(youngZhAll.groups[1]?.fields).toEqual([
+      "has_chronic_condition",
+      "lives_or_visits_fsme_risk_area",
+      "has_confirmed_covid19_infection_last_six_months",
+      "close_contact_infant_under_6m",
+    ]);
+    expect(youngZhAll.groups[2]?.fields).toEqual(["has_medical_prescription"]);
+
+    // Explicit is_pregnant=true stays visible even when age > 55 so an active red flag is never hidden
+    expect(isPregnancyApplicable(70, null)).toBe(false);
+    expect(isPregnancyApplicable(55, null)).toBe(true);
+    expect(isPregnancyApplicable(70, true)).toBe(true);
+  });
+
+  it("treats unanswered pregnancy as non-applicable above age 55 without asking for it, while preserving RSV self-pay and age <= 55 prompts", () => {
+    const senior = confirmAllEntries(demoSession("B3"));
+    senior.pharmacist_triage = {
+      is_pregnant: null,
+      is_immunocompromised: false,
+      has_autoimmune_disease: false,
+      has_chronic_condition: false,
+      risk_conditions: [],
+      has_severe_vaccine_allergy: false,
+      has_acute_severe_illness: false,
+      is_post_exposure: false,
+      has_medical_prescription: false,
+      lives_or_visits_fsme_risk_area: false,
+      close_contact_infant_under_6m: false,
+      has_confirmed_covid19_infection_last_six_months: false,
+    };
+    const seniorEval = mockEvaluate(toWirePayload(senior));
+    expect(seniorEval.pending_follow_up_questions.map((q) => q.field)).not.toContain("is_pregnant");
+    expect(seniorEval.vaccine_assessments.find((v) => v.vaccine_key === "rsv")?.okp_reimbursed).toBe(false);
+
+    const young = confirmAllEntries(demoSession("B5"));
+    young.pharmacist_triage = {
+      ...emptyTriage(),
+      has_severe_vaccine_allergy: false,
+      has_acute_severe_illness: false,
+      is_immunocompromised: false,
+      has_autoimmune_disease: false,
+      is_post_exposure: false,
+      has_chronic_condition: false,
+      lives_or_visits_fsme_risk_area: null,
+      close_contact_infant_under_6m: null,
+      has_confirmed_covid19_infection_last_six_months: false,
+    };
+    const youngEval = mockEvaluate(toWirePayload(young));
+    // Mandatory safety blocker (is_pregnant) precedes vaccine-specific qualifier (FSME);
+    // close_contact_infant_under_6m is omitted because B5 already received pertussis within 10 years.
+    expect(youngEval.pending_follow_up_questions.map((q) => q.field)).toEqual([
+      "is_pregnant",
+      "lives_or_visits_fsme_risk_area",
+    ]);
   });
 });

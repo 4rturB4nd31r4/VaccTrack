@@ -17,16 +17,21 @@ import {
 } from "./rules-clinical";
 import { makePatientExplainers, say, type Message } from "./rules-copy";
 import {
+  NO_AUTOIMMUNE,
+  NO_IMMUNODEFICIENCY,
+  NO_PREGNANCY,
+  PREGNANCY_MAX_AGE,
+  TRIAGE_FIELD_ORDER,
+  cantonChecksAutoimmune,
+  cantonChecksChronicRisk,
+} from "@/lib/triageRules";
+import {
   APPROVED_LINKS,
   getCantonalCitation, getCantonalGeneralCitation, getCantonalPrecedenceCitation,
-  getFederalCitations, getVaccineCitations, hasCheckedCantonalConditions,
+  getFederalCitations, getVaccineCitations,
 } from "./sources";
 
 // Explicit profiles from the frozen workbook's Cantons and Rules tabs.
-const NO_PREGNANCY = new Set(["AG", "BL", "SG", "SO", "TI"]);
-const NO_IMMUNODEFICIENCY = new Set(["AR", "SG", "TI", "ZH"]);
-const NO_AUTOIMMUNE = new Set(["AR", "SG", "ZH"]);
-const WITHOUT_PARTICULAR_RISK = new Set(["AG", "BE", "FR", "GL", "GR", "LU", "NE", "SO", "SZ", "UR", "VS", "ZG"]);
 const CANTON_OKP_TRANSITION_UNCONFIRMED = new Set(["GE", "TI"]);
 const NO_IPV_COMBINATION = new Set(["FR", "VD"]);
 const PHARMACY_MIN_AGE = 16;
@@ -105,10 +110,10 @@ function assessPermission(
       "has_severe_vaccine_allergy", "has_acute_severe_illness",
       "is_pregnant", "is_immunocompromised", "is_post_exposure",
     ];
-    if (NO_AUTOIMMUNE.has(canton) || WITHOUT_PARTICULAR_RISK.has(canton) || !hasCheckedCantonalConditions(canton)) {
+    if (cantonChecksAutoimmune(canton)) {
       safety.push("has_autoimmune_disease");
     }
-    if (WITHOUT_PARTICULAR_RISK.has(canton) || !hasCheckedCantonalConditions(canton)) {
+    if (cantonChecksChronicRisk(canton)) {
       safety.push("has_chronic_condition");
     }
     for (const field of safety) {
@@ -119,7 +124,7 @@ function assessPermission(
   if (clinical.doctor || triage.is_post_exposure === true) {
     return { permission: "doctor_only", message: triage.is_post_exposure === true ? "exposureRx" : "treatment", medicalOrder: true };
   }
-  if ((WITHOUT_PARTICULAR_RISK.has(canton) || !hasCheckedCantonalConditions(canton)) &&
+  if (cantonChecksChronicRisk(canton) &&
       (triage.has_chronic_condition === true || triage.risk_conditions.length > 0 ||
        triage.has_autoimmune_disease === true || triage.is_pregnant === true || triage.is_immunocompromised === true)) {
     return { permission: "unknown_check_canton", message: "cantonUnknown" };
@@ -142,11 +147,16 @@ export function evaluateSession(
 ): EvaluationResponse {
   const ctx = payload.session_context;
   const { reference_date: ref, pharmacy_canton: canton, app_language: lang } = ctx;
-  const triage = payload.pharmacist_triage;
+  const rawTriage = payload.pharmacist_triage;
   const birthField = payload.patient_extracted.birth_date;
   const birth = validDate(birthField.value) && birthField.value <= ref &&
     (!birthField.needs_review || birthField.verified_by_pharmacist) ? birthField.value : null;
   const age = birth === null ? null : ageOn(birth, ref);
+  // Pregnancy screening does not apply above age 55 unless explicitly answered Yes.
+  const triage: PharmacistTriage =
+    age !== null && age > PREGNANCY_MAX_AGE && rawTriage.is_pregnant === null
+      ? { ...rawTriage, is_pregnant: false }
+      : rawTriage;
   const followUps = new Map<TriageBoolField, FollowUpQuestion>();
   const rows = payload.vaccinations_extracted.filter((row) => !row.ignored);
   const historyStatus = inferHistoryStatus(payload);
@@ -262,7 +272,9 @@ export function evaluateSession(
     pharmacy_canton: canton,
     computed_age_years: age,
     history_status: historyStatus,
-    pending_follow_up_questions: [...followUps.values()],
+    pending_follow_up_questions: [...followUps.values()].sort(
+      (a, b) => TRIAGE_FIELD_ORDER[a.field] - TRIAGE_FIELD_ORDER[b.field],
+    ),
     vaccine_assessments: assessments,
     patient_explainers: makePatientExplainers(assessments),
   };

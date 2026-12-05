@@ -356,7 +356,4 @@ export function getCantonalGeneralCitation(canton: string): Citation | undefined
   };
 }
 
-export function hasCheckedCantonalConditions(canton: string): boolean {
-  const source = CANTON_WORKBOOK_SOURCES[canton];
-  return !!source && source.verification !== "Confirmed (pharmaSuisse only)";
-}
+export { hasCheckedCantonalConditions } from "@/lib/triageRules";

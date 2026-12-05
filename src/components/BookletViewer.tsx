@@ -241,6 +241,7 @@ export function BookletViewer() {
   const ref = useRef<ReactZoomPanPinchRef>(null);
   const addRef = useRef<HTMLInputElement>(null);
   const pointerDownPos = useRef<{ x: number; y: number } | null>(null);
+  const isPointerOverBookletRef = useRef(false);
   const pages = payload.booklet_pages;
   const page = pages[activePage];
 
@@ -359,6 +360,32 @@ export function BookletViewer() {
     }
   }, [activePage, selectedId]);
 
+  // When hovering a right-panel item on the current page while zoomed/panned elsewhere,
+  // reset the viewport if the hovered region is clipped or off-screen so the highlight is always visible.
+  useEffect(() => {
+    if (!hoveredId || isPointerOverBookletRef.current) return;
+    const box = boxesRef.current.find((b) => b.id === hoveredId);
+    if (!box || box.region.page_index !== activePage) return;
+    const ctrl = ref.current;
+    const wrapper = ctrl?.instance.wrapperComponent;
+    const el = document.getElementById(`box-${hoveredId}`);
+    if (!ctrl || !wrapper || !el) return;
+    const wrapRect = wrapper.getBoundingClientRect();
+    const elRect = el.getBoundingClientRect();
+    if (wrapRect.width <= 0 || wrapRect.height <= 0 || elRect.width <= 0 || elRect.height <= 0) {
+      return;
+    }
+    const tolerance = 1;
+    const fullyVisible =
+      elRect.left >= wrapRect.left - tolerance &&
+      elRect.right <= wrapRect.right + tolerance &&
+      elRect.top >= wrapRect.top - tolerance &&
+      elRect.bottom <= wrapRect.bottom + tolerance;
+    if (!fullyVisible) {
+      ctrl.resetTransform(180);
+    }
+  }, [hoveredId, activePage]);
+
   // Selection from either panel or booklet: smoothly pan & zoom so the entire clicked region fits in view.
   // Hover only highlights without moving the camera; editing fields does not re-trigger zoom.
   useEffect(() => {
@@ -425,8 +452,17 @@ export function BookletViewer() {
     <div className="flex h-full min-h-0 flex-col gap-2">
       <div
         className="relative min-h-[280px] flex-1 overflow-hidden rounded-lg border bg-ink lg:min-h-0"
-        onMouseLeave={() => clearHover()}
-        onPointerLeave={() => clearHover()}
+        onMouseEnter={() => {
+          isPointerOverBookletRef.current = true;
+        }}
+        onMouseLeave={() => {
+          isPointerOverBookletRef.current = false;
+          clearHover();
+        }}
+        onPointerLeave={() => {
+          isPointerOverBookletRef.current = false;
+          clearHover();
+        }}
       >
         <TransformWrapper
           ref={ref}

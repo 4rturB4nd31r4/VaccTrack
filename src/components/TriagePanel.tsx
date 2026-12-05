@@ -14,37 +14,18 @@ import {
 } from "@/components/ui/command";
 import { useSession } from "@/state/useSessionStore";
 import { CANTONS, CANTON_CODES } from "@/lib/cantons";
+import { ageOn, formatSwissDate, parseSwissDate } from "@/lib/dates";
 import { VACCINE_NAMES, fmt } from "@/lib/i18n";
 import { canEvaluate, getBlockers, inferHistoryStatus } from "@/lib/review";
 import { CANTON_ANCHOR_ID } from "@/lib/session";
+import { getVisibleTriageGroups } from "@/lib/triageRules";
 import {
   CORE_VACCINES,
   type Lang,
-  type TriageBoolField,
   type TriState as TriValue,
 } from "@/types/contract";
 import { cn } from "@/lib/utils";
 
-const TRISTATE_QUESTIONS = [
-  "is_pregnant",
-  "is_immunocompromised",
-  "has_autoimmune_disease",
-  "has_chronic_condition",
-  "has_severe_vaccine_allergy",
-  "has_acute_severe_illness",
-  "is_post_exposure",
-  "lives_or_visits_fsme_risk_area",
-  "close_contact_infant_under_6m",
-  "has_confirmed_covid19_infection_last_six_months",
-] as const satisfies readonly Exclude<TriageBoolField, "has_medical_prescription">[];
-
-const QUESTIONS: TriageBoolField[] = [...TRISTATE_QUESTIONS, "has_medical_prescription"];
-const ALL_NOT_ASKED_PATCH = Object.fromEntries(
-  TRISTATE_QUESTIONS.map((q) => [q, null]),
-) as Record<(typeof TRISTATE_QUESTIONS)[number], null>;
-const ALL_NO_PATCH = Object.fromEntries(
-  TRISTATE_QUESTIONS.map((q) => [q, false]),
-) as Record<(typeof TRISTATE_QUESTIONS)[number], false>;
 const RISKS = ["diabetes", "heart", "lung", "kidney", "liver", "asplenia", "cancer"] as const;
 const RISK_LABEL: Record<(typeof RISKS)[number], Record<Lang, string>> = {
   diabetes: { de: "Diabetes", fr: "Diabète", en: "Diabetes", it: "Diabete" },
@@ -240,21 +221,34 @@ export function TriagePanel() {
     setPayload((p) => ({ ...p, pharmacist_triage: { ...p.pharmacist_triage, ...patch } }));
   const inferred = payload.patient_extracted.inferred_canton_from_zip;
   const inferredHistory = inferHistoryStatus(payload);
+  const birthIso = payload.patient_extracted.birth_date.value;
+  const patientAge =
+    birthIso &&
+    parseSwissDate(formatSwissDate(birthIso)) === birthIso &&
+    birthIso <= ctx.reference_date
+      ? ageOn(birthIso, ctx.reference_date)
+      : null;
+  const { groups, visibleTriStateFields, hiddenCount } = getVisibleTriageGroups({
+    age: patientAge,
+    canton: ctx.pharmacy_canton,
+    requestedVaccines: ctx.requested_vaccines,
+    triage: tri,
+  });
   const allNotAsked =
-    TRISTATE_QUESTIONS.every((q) => (tri[q] ?? null) === null) &&
+    visibleTriStateFields.every((q) => (tri[q] ?? null) === null) &&
     tri.risk_conditions.length === 0;
   const allNo =
-    TRISTATE_QUESTIONS.every((q) => tri[q] === false) &&
+    visibleTriStateFields.every((q) => tri[q] === false) &&
     tri.has_medical_prescription === false &&
     tri.risk_conditions.length === 0;
   const setAllNotAsked = () =>
     setTri({
-      ...ALL_NOT_ASKED_PATCH,
+      ...Object.fromEntries(visibleTriStateFields.map((q) => [q, null])),
       risk_conditions: [],
     });
   const setAllNo = () =>
     setTri({
-      ...ALL_NO_PATCH,
+      ...Object.fromEntries(visibleTriStateFields.map((q) => [q, false])),
       has_medical_prescription: false,
       risk_conditions: [],
     });
@@ -305,89 +299,6 @@ export function TriagePanel() {
       )}
 
       <div>
-        <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-          <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-            {t.triage}
-          </h3>
-          <div className="flex flex-wrap items-center gap-1.5">
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              className="h-7 px-2.5 text-xs"
-              disabled={allNotAsked}
-              onClick={setAllNotAsked}
-            >
-              {t.allNotAsked}
-            </Button>
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              className="h-7 px-2.5 text-xs"
-              disabled={allNo}
-              onClick={setAllNo}
-            >
-              {t.allNo}
-            </Button>
-          </div>
-        </div>
-        <div className="grid gap-x-6 gap-y-1.5 md:grid-cols-2">
-          {QUESTIONS.map((q) => (
-            <div
-              key={q}
-              className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2 border-b border-dashed py-1"
-            >
-              <span className={cn("min-w-0 text-sm", tri[q] === null && "text-muted-foreground")}>
-                {t[`q_${q}`]}
-              </span>
-              {q === "has_medical_prescription" ? (
-                <TriState
-                  label={t[`q_${q}`]}
-                  value={tri.has_medical_prescription}
-                  allowNull={false}
-                  onChange={(v) => setTri({ has_medical_prescription: v === true })}
-                />
-              ) : (
-                <TriState
-                  label={t[`q_${q}`]}
-                  value={tri[q] ?? null}
-                  onChange={(v) => setTri({ [q]: v })}
-                />
-              )}
-            </div>
-          ))}
-        </div>
-        {tri.has_chronic_condition === true && (
-          <div className="mt-2 flex flex-wrap items-center gap-1.5">
-            <span className="text-xs text-muted-foreground">{t.riskConditions}:</span>
-            {RISKS.map((r) => {
-              const on = tri.risk_conditions.includes(r);
-              return (
-                <button
-                  type="button"
-                  key={r}
-                  onClick={() =>
-                    setTri({
-                      risk_conditions: on
-                        ? tri.risk_conditions.filter((x) => x !== r)
-                        : [...tri.risk_conditions, r],
-                    })
-                  }
-                  className={cn(
-                    "cursor-pointer rounded-full border px-2.5 py-0.5 text-xs transition-colors",
-                    on ? "border-primary bg-accent text-accent-foreground" : "text-muted-foreground",
-                  )}
-                >
-                  {RISK_LABEL[r][appLang]}
-                </button>
-              );
-            })}
-          </div>
-        )}
-      </div>
-
-      <div>
         <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
           {t.requested}
         </h3>
@@ -417,6 +328,105 @@ export function TriagePanel() {
               </button>
             );
           })}
+        </div>
+      </div>
+
+      <div className="space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+              {t.triage}
+            </h3>
+            {hiddenCount > 0 && (
+              <span className="rounded-full bg-secondary px-2 py-0.5 text-[11px] text-muted-foreground">
+                {fmt(hiddenCount === 1 ? t.triageHiddenOne : t.triageHiddenMany, { n: hiddenCount })}
+              </span>
+            )}
+          </div>
+          <div className="flex flex-wrap items-center gap-1.5">
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              className="h-7 px-2.5 text-xs"
+              disabled={allNotAsked}
+              onClick={setAllNotAsked}
+            >
+              {t.allNotAsked}
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              className="h-7 px-2.5 text-xs"
+              disabled={allNo}
+              onClick={setAllNo}
+            >
+              {t.allNo}
+            </Button>
+          </div>
+        </div>
+        <div className="space-y-3.5">
+          {groups.map((group) => (
+            <div key={group.id} data-triage-group={group.id} className="space-y-1.5">
+              <h4 className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground/85">
+                {t[`triageGroup_${group.id}`]}
+              </h4>
+              <div className="grid gap-x-6 gap-y-1.5 md:grid-cols-2">
+                {group.fields.map((q) => (
+                  <div
+                    key={q}
+                    className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2 border-b border-dashed py-1"
+                  >
+                    <span className={cn("min-w-0 text-sm", tri[q] === null && "text-muted-foreground")}>
+                      {t[`q_${q}`]}
+                    </span>
+                    {q === "has_medical_prescription" ? (
+                      <TriState
+                        label={t[`q_${q}`]}
+                        value={tri.has_medical_prescription}
+                        allowNull={false}
+                        onChange={(v) => setTri({ has_medical_prescription: v === true })}
+                      />
+                    ) : (
+                      <TriState
+                        label={t[`q_${q}`]}
+                        value={tri[q] ?? null}
+                        onChange={(v) => setTri({ [q]: v })}
+                      />
+                    )}
+                  </div>
+                ))}
+              </div>
+              {group.id === "vaccine" && tri.has_chronic_condition === true && (
+                <div className="pt-1 flex flex-wrap items-center gap-1.5">
+                  <span className="text-xs text-muted-foreground">{t.riskConditions}:</span>
+                  {RISKS.map((r) => {
+                    const on = tri.risk_conditions.includes(r);
+                    return (
+                      <button
+                        type="button"
+                        key={r}
+                        onClick={() =>
+                          setTri({
+                            risk_conditions: on
+                              ? tri.risk_conditions.filter((x) => x !== r)
+                              : [...tri.risk_conditions, r],
+                          })
+                        }
+                        className={cn(
+                          "cursor-pointer rounded-full border px-2.5 py-0.5 text-xs transition-colors",
+                          on ? "border-primary bg-accent text-accent-foreground" : "text-muted-foreground",
+                        )}
+                      >
+                        {RISK_LABEL[r][appLang]}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          ))}
         </div>
       </div>
 

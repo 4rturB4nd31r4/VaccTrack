@@ -1,7 +1,7 @@
 "use client";
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import type { Lang, Region, VaccineSessionPayload } from "@/types/contract";
+import type { Lang, PharmacistTriage, Region, VaccineSessionPayload } from "@/types/contract";
 import type { AnalysisResponse } from "@/types/analysis";
 import { CANTON_ANCHOR_ID, emptySession } from "@/lib/session";
 import { formatSwissDate } from "@/lib/dates";
@@ -24,6 +24,7 @@ interface Store {
   setStarted: (b: boolean) => void;
   evaluation: AnalysisResponse | null;
   runEvaluation: (session?: VaccineSessionPayload, options?: { preserveCurrent?: boolean }) => Promise<void>;
+  answerFollowUp: (patch: Partial<PharmacistTriage>) => void;
   evaluationPending: boolean;
   evaluationError: ApiErrorCode | null;
   importBooklet: (files: File[], append?: boolean, canton?: string) => Promise<void>;
@@ -74,6 +75,10 @@ function findRegionForId(payload: VaccineSessionPayload, id: string): Region | n
 /** Ephemeral session state. Never persisted (no localStorage or cookies): privacy by design. */
 export function SessionProvider({ children }: { children: ReactNode }) {
   const [payload, setP] = useState<VaccineSessionPayload>(() => emptySession());
+  const payloadRef = useRef<VaccineSessionPayload>(payload);
+  useEffect(() => {
+    payloadRef.current = payload;
+  }, [payload]);
   const [birthInput, setBirthInput] = useState("");
   const [started, setStarted] = useState(false);
   const [evaluation, setEvaluation] = useState<AnalysisResponse | null>(null);
@@ -159,14 +164,30 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     [clearSelection, payload, view],
   );
 
+  const answerFollowUp = useCallback(
+    (patch: Partial<PharmacistTriage>) => {
+      const current = payloadRef.current;
+      const next: VaccineSessionPayload = {
+        ...current,
+        pharmacist_triage: { ...current.pharmacist_triage, ...patch },
+      };
+      payloadRef.current = next;
+      setP(next);
+      void runEvaluation(next, { preserveCurrent: true });
+    },
+    [runEvaluation],
+  );
+
   const setAppLang = useCallback((language: Lang) => {
     if (language === appLang) return;
-    const next = { ...payload, session_context: { ...payload.session_context, app_language: language } };
+    const current = payloadRef.current;
+    const next = { ...current, session_context: { ...current.session_context, app_language: language } };
+    payloadRef.current = next;
     setP(next);
     if (view === "verdict" || view === "patient" || evaluationPending) {
       void runEvaluation(next, { preserveCurrent: true });
     }
-  }, [appLang, evaluationPending, payload, runEvaluation, view]);
+  }, [appLang, evaluationPending, runEvaluation, view]);
 
   const load = useCallback((p: VaccineSessionPayload, options?: { mock?: boolean }) => {
     cancelEvaluation();
@@ -401,6 +422,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       setStarted,
       evaluation,
       runEvaluation,
+      answerFollowUp,
       evaluationPending,
       evaluationError,
       importBooklet,
@@ -438,6 +460,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       started,
       evaluation,
       runEvaluation,
+      answerFollowUp,
       evaluationPending,
       evaluationError,
       importBooklet,

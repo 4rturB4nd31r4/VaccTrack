@@ -55,19 +55,21 @@ describe("Analyse full application path", () => {
     const nextBtn = await screen.findByRole("button", { name: DICTS.de.next });
     expect(nextBtn).toBeDisabled();
     expect(screen.getByText(DICTS.de.blockers)).toBeInTheDocument();
-    expect(screen.queryByRole("radiogroup", { name: DICTS.de.q_is_pregnant })).not.toBeInTheDocument();
+    expect(screen.queryByRole("radiogroup", { name: DICTS.de.q_is_immunocompromised })).not.toBeInTheDocument();
     const input = screen.getByDisplayValue(incomplete ? "2022" : "12.03.2022");
     fireEvent.click(within(input.closest("tr")!).getByRole("button", { name: DICTS.de.confirm }));
     expect(nextBtn).toBeEnabled();
     fireEvent.click(nextBtn);
-    const pregnancy = await screen.findByRole("radiogroup", { name: DICTS.de.q_is_pregnant });
-    fireEvent.click(within(pregnancy).getByRole("radio", { name: DICTS.de.yes }));
-    fireEvent.click(within(pregnancy).getByRole("radio", { name: DICTS.de.no }));
+    // reviewedSession patient is 67 (> 55), so pregnancy question is hidden while mandatory safety questions remain visible
+    const immune = await screen.findByRole("radiogroup", { name: DICTS.de.q_is_immunocompromised });
+    expect(screen.queryByRole("radiogroup", { name: DICTS.de.q_is_pregnant })).not.toBeInTheDocument();
+    fireEvent.click(within(immune).getByRole("radio", { name: DICTS.de.yes }));
+    fireEvent.click(within(immune).getByRole("radio", { name: DICTS.de.no }));
     const analyse = screen.getByRole("button", { name: DICTS.de.evaluate });
     expect(analyse).toBeEnabled();
     fireEvent.click(analyse);
     await screen.findByRole("button", { name: DICTS.de.showPatient });
-    expect(submitted?.pharmacist_triage.is_pregnant).toBe(false);
+    expect(submitted?.pharmacist_triage.is_immunocompromised).toBe(false);
     expect(submitted?.vaccinations_extracted.find((entry) => entry.id === "tbe4")?.verified_by_pharmacist).toBe(true);
     expect(screen.getAllByRole("article")).toHaveLength(8);
     expect(providerCalls).toHaveLength(1);

@@ -107,6 +107,10 @@ function PatientField({
       onMouseEnter={() => setHoveredId(f.anchor_id)}
       onMouseLeave={() => clearHover(f.anchor_id)}
       onPointerLeave={() => clearHover(f.anchor_id)}
+      onClick={(e) => {
+        if (e.target instanceof HTMLElement && e.target.closest("button, input, textarea")) return;
+        select(f.source_region ? f.anchor_id : null, "panel");
+      }}
       onFocus={(e) => {
         if (e.target instanceof HTMLElement && e.target.matches("input, textarea")) {
           select(f.source_region ? f.anchor_id : null);
@@ -114,6 +118,7 @@ function PatientField({
       }}
       className={cn(
         "rounded-md border p-2.5 transition-colors",
+        f.source_region && "cursor-pointer",
         error ? "border-danger bg-danger-soft" : flagged && "border-warning bg-warning-soft",
         isActive && "border-info bg-info-soft ring-2 ring-info/30",
       )}

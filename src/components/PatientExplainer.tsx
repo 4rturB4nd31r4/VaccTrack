@@ -17,6 +17,7 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { CoadministrationTable } from "@/components/CoadministrationTable";
+import { MasonryGrid } from "@/components/MasonryGrid";
 import { useSession } from "@/state/useSessionStore";
 import { DICTS } from "@/lib/i18n";
 import {
@@ -48,6 +49,31 @@ const STATUS_PRIORITY: Record<AnalysisStatus, number> = {
   ok: 2,
   up_to_date: 2,
 };
+
+function patientCardPriority(vaccine: AnalysisVaccine): number {
+  const base = STATUS_PRIORITY[vaccine.status];
+  if (base === 2 && vaccine.decision.code === "not_indicated") return 3;
+  return base;
+}
+
+function estimatePatientCardHeight(vaccine: AnalysisVaccine, lang: Lang): number {
+  const hasSource = vaccine.decision.code === "unknown_missing_data" && Boolean(vaccine.decision.booklet_check_hint);
+  const rawExplanation = compactSourceText(vaccine.patient_explainer, lang);
+  const explanation = hasSource ? stripTrailingSourceNote(rawExplanation) : rawExplanation;
+  const hasPills =
+    vaccine.decision.code === "due_now" ||
+    vaccine.decision.code === "scheduled_future" ||
+    vaccine.decision.code === "unknown_missing_data";
+  const hasReminder =
+    vaccine.decision.code === "scheduled_future" && isValidIsoDate(vaccine.decision.next_due_date);
+  return (
+    148 +
+    Math.ceil(Math.max(explanation.length, 40) / 46) * 20 +
+    (hasPills ? 44 : 0) +
+    (hasReminder ? 48 : 0) +
+    (hasSource ? 40 : 0)
+  );
+}
 
 function colon(lang: Lang): string {
   return lang === "fr" ? "\u202f:" : ":";
@@ -300,7 +326,7 @@ export function PatientExplainer() {
   const patient = evaluation.patient_summary;
 
   const sortedVaccines = [...evaluation.vaccines].sort(
-    (a, b) => STATUS_PRIORITY[a.status] - STATUS_PRIORITY[b.status],
+    (a, b) => patientCardPriority(a) - patientCardPriority(b),
   );
   const actionCount = sortedVaccines.filter((v) => STATUS_PRIORITY[v.status] === 0).length;
   const clarifyCount = sortedVaccines.filter((v) => STATUS_PRIORITY[v.status] === 1).length;
@@ -397,17 +423,22 @@ export function PatientExplainer() {
           )}
         </div>
 
-        <div className="mt-5 grid grid-cols-1 items-start gap-4 md:grid-cols-2 print:mt-4 print:grid-cols-2 print:gap-3">
-          {sortedVaccines.map((vaccine) => (
+        <MasonryGrid
+          items={sortedVaccines}
+          getKey={(vaccine) => vaccine.id}
+          estimateHeight={(vaccine) => estimatePatientCardHeight(vaccine, lang)}
+          twoColQuery="(min-width: 768px), print"
+          className="mt-5 gap-4 print:mt-4 print:gap-3"
+          columnClassName="gap-4 print:gap-3"
+          renderItem={(vaccine) => (
             <PatientVaccineCard
-              key={vaccine.id}
               vaccine={vaccine}
               lang={lang}
               canton={patient.canton}
               referenceDate={referenceDate}
             />
-          ))}
-        </div>
+          )}
+        />
 
         <CoadministrationTable analysis={evaluation} />
 

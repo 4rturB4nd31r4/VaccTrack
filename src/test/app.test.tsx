@@ -157,14 +157,16 @@ describe("VaccTrackerApp UI flow", () => {
     expect(statusBanner.textContent).toContain("Penicillin");
 
     // Return to triage, update triage, and analyse the updated snapshot.
+    // B3 patient is 78 (> 55), so pregnancy question is hidden while mandatory safety questions remain visible.
     fireEvent.click(screen.getByRole("button", { name: DICTS.de.backToTriage }));
-    const group = await screen.findByRole("radiogroup", { name: DICTS.de.q_is_pregnant });
+    const group = await screen.findByRole("radiogroup", { name: DICTS.de.q_is_immunocompromised });
+    expect(screen.queryByRole("radiogroup", { name: DICTS.de.q_is_pregnant })).not.toBeInTheDocument();
     fireEvent.click(within(group).getByRole("radio", { name: DICTS.de.no }));
     fireEvent.click(screen.getByRole("button", { name: DICTS.de.evaluate }));
     await screen.findByRole("button", { name: DICTS.de.showPatient });
     const calls = vi.mocked(fetch).mock.calls;
     const after = JSON.parse(String(calls[1]?.[1]?.body)) as VaccineSessionPayload;
-    expect(after.pharmacist_triage.is_pregnant).toBe(false);
+    expect(after.pharmacist_triage.is_immunocompromised).toBe(false);
     expect(after.patient_extracted.allergies.value).toBe("Penicillin");
 
     // Switch to Patient Mode (Part A)
@@ -544,18 +546,19 @@ describe("VaccTrackerApp UI flow", () => {
     await screen.findByDisplayValue("Td-pur");
     fireEvent.click(screen.getByRole("button", { name: copy.next }));
 
-    // Default: all 10 tri-state questions (including COVID-19 6m infection) are "Not asked", prescription is "No"
+    // Default: B2 patient is 67 (> 55) so pregnancy is hidden; visible tri-state questions are "Not asked", prescription is "No"
     const allNotAskedBtn = await screen.findByRole("button", { name: copy.allNotAsked });
     const allNoBtn = screen.getByRole("button", { name: copy.allNo });
     expect(allNotAskedBtn).toBeDisabled();
     expect(allNoBtn).toBeEnabled();
+    expect(screen.queryByRole("radiogroup", { name: copy.q_is_pregnant })).not.toBeInTheDocument();
 
-    const pregnantGroup = screen.getByRole("radiogroup", { name: copy.q_is_pregnant });
+    const immuneGroup = screen.getByRole("radiogroup", { name: copy.q_is_immunocompromised });
     const covidInfectionGroup = screen.getByRole("radiogroup", {
       name: copy.q_has_confirmed_covid19_infection_last_six_months,
     });
     const prescriptionGroup = screen.getByRole("radiogroup", { name: copy.q_has_medical_prescription });
-    expect(within(pregnantGroup).getByRole("radio", { name: copy.notAsked })).toHaveAttribute(
+    expect(within(immuneGroup).getByRole("radio", { name: copy.notAsked })).toHaveAttribute(
       "aria-checked",
       "true",
     );
@@ -576,7 +579,7 @@ describe("VaccTrackerApp UI flow", () => {
       expect(chip.className).toContain("bg-ink");
     }
 
-    // Select Yes on chronic condition + prescription, then click All No -> everything switches to No
+    // Select Yes on chronic condition + prescription, then click All No -> everything visible switches to No
     const chronicGroup = screen.getByRole("radiogroup", { name: copy.q_has_chronic_condition });
     fireEvent.click(within(chronicGroup).getByRole("radio", { name: copy.yes }));
     fireEvent.click(within(prescriptionGroup).getByRole("radio", { name: copy.yes }));
@@ -586,7 +589,7 @@ describe("VaccTrackerApp UI flow", () => {
     expect(allNoBtn).toBeDisabled();
     expect(allNotAskedBtn).toBeEnabled();
     expect(screen.queryByText(`${copy.riskConditions}:`)).not.toBeInTheDocument();
-    expect(within(pregnantGroup).getByRole("radio", { name: copy.no })).toHaveAttribute(
+    expect(within(immuneGroup).getByRole("radio", { name: copy.no })).toHaveAttribute(
       "aria-checked",
       "true",
     );
@@ -603,11 +606,11 @@ describe("VaccTrackerApp UI flow", () => {
       "true",
     );
 
-    // Click All Not asked -> restores all tri-state clinical questions to Not asked
+    // Click All Not asked -> restores all visible tri-state clinical questions to Not asked
     fireEvent.click(allNotAskedBtn);
     expect(allNotAskedBtn).toBeDisabled();
     expect(allNoBtn).toBeEnabled();
-    expect(within(pregnantGroup).getByRole("radio", { name: copy.notAsked })).toHaveAttribute(
+    expect(within(immuneGroup).getByRole("radio", { name: copy.notAsked })).toHaveAttribute(
       "aria-checked",
       "true",
     );
@@ -1329,5 +1332,181 @@ describe("VaccTrackerApp UI flow", () => {
     fireEvent.mouseLeave(ocrTr);
     expect(ocrTr.className).not.toContain("bg-info-soft");
     expect(ocrBox.className).not.toContain("border-info");
+  });
+
+  it("filters and orders triage questions contextually by age, canton, and selected vaccines without mutating hidden answers", async () => {
+    const copy = DICTS.en;
+    const { container } = render(<VaccTrackerApp />);
+    const headerLang = screen.getByRole("group", { name: DICTS.de.interface });
+    fireEvent.click(within(headerLang).getByRole("button", { name: "en" }));
+
+    // Load B5 (age 18 <= 55, canton VD -> checks autoimmune)
+    const sampleBtn = screen.getByRole("button", { name: copy.loadSample });
+    fireEvent.keyDown(sampleBtn, { key: "ArrowDown" });
+    fireEvent.click(await screen.findByRole("menuitem", { name: "B5 · VD" }));
+    await screen.findByDisplayValue("Bexsero");
+    fireEvent.click(screen.getByRole("button", { name: copy.confirmAll }));
+    fireEvent.click(screen.getByRole("button", { name: copy.next }));
+
+    // All 11 questions visible in logical order: safety -> vaccine -> prescription
+    expect(await screen.findByRole("radiogroup", { name: copy.q_is_pregnant })).toBeInTheDocument();
+    expect(screen.getByRole("radiogroup", { name: copy.q_has_autoimmune_disease })).toBeInTheDocument();
+    const groups = [...container.querySelectorAll("[data-triage-group]")].map((el) =>
+      el.getAttribute("data-triage-group"),
+    );
+    expect(groups).toEqual(["safety", "vaccine", "prescription"]);
+
+    // Switch canton to BS (verified canton that does not exclude autoimmune disease) -> Autoimmune disease hides
+    fireEvent.click(screen.getByRole("combobox", { name: copy.canton }));
+    fireEvent.click(await screen.findByText(/Basel-Stadt/));
+    expect(screen.queryByRole("radiogroup", { name: copy.q_has_autoimmune_disease })).not.toBeInTheDocument();
+
+    // Deselect TBE, COVID-19, and DTP -> their 3 vaccine-specific questions hide
+    const requestedBox = screen.getByText(copy.requested).parentElement!;
+    fireEvent.click(within(requestedBox).getByRole("button", { name: VACCINE_NAMES.fsme.en }));
+    fireEvent.click(within(requestedBox).getByRole("button", { name: VACCINE_NAMES.covid19.en }));
+    fireEvent.click(within(requestedBox).getByRole("button", { name: VACCINE_NAMES.dt_dtpa.en }));
+    expect(
+      screen.queryByRole("radiogroup", { name: copy.q_lives_or_visits_fsme_risk_area }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("radiogroup", { name: copy.q_has_confirmed_covid19_infection_last_six_months }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("radiogroup", { name: copy.q_close_contact_infant_under_6m }),
+    ).not.toBeInTheDocument();
+
+    // Clicking All No must NOT silently answer hidden questions: re-enabling TBE keeps it as Not asked
+    fireEvent.click(screen.getByRole("button", { name: copy.allNo }));
+    fireEvent.click(within(requestedBox).getByRole("button", { name: VACCINE_NAMES.fsme.en }));
+    const tbeGroup = screen.getByRole("radiogroup", { name: copy.q_lives_or_visits_fsme_risk_area });
+    expect(within(tbeGroup).getByRole("radio", { name: copy.notAsked })).toHaveAttribute(
+      "aria-checked",
+      "true",
+    );
+  });
+
+  it("shows inline blocking follow-up questions on VerdictDashboard and resolves affected vaccines immediately without returning to triage", async () => {
+    const copy = DICTS.en;
+    const fetcher = vi.fn((_input: string, init?: RequestInit) => evaluateRequest(init));
+    vi.stubGlobal("fetch", fetcher);
+
+    render(<VaccTrackerApp />);
+    const headerLang = screen.getByRole("group", { name: DICTS.de.interface });
+    fireEvent.click(within(headerLang).getByRole("button", { name: "en" }));
+
+    // Load B5 (age 18, VD), confirm all, answer All No then leave Pregnant? & TBE area as Not asked
+    const sampleBtn = screen.getByRole("button", { name: copy.loadSample });
+    fireEvent.keyDown(sampleBtn, { key: "ArrowDown" });
+    fireEvent.click(await screen.findByRole("menuitem", { name: "B5 · VD" }));
+    await screen.findByDisplayValue("Bexsero");
+    fireEvent.click(screen.getByRole("button", { name: copy.confirmAll }));
+    fireEvent.click(screen.getByRole("button", { name: copy.next }));
+
+    fireEvent.click(await screen.findByRole("button", { name: copy.allNo }));
+    fireEvent.click(
+      within(screen.getByRole("radiogroup", { name: copy.q_is_pregnant })).getByRole("radio", {
+        name: copy.notAsked,
+      }),
+    );
+    fireEvent.click(
+      within(screen.getByRole("radiogroup", { name: copy.q_lives_or_visits_fsme_risk_area })).getByRole(
+        "radio",
+        { name: copy.notAsked },
+      ),
+    );
+    fireEvent.click(screen.getByRole("button", { name: copy.evaluate }));
+
+    // VerdictDashboard displays the inline "Questions that change the result" card with only the 2 blocking questions and their vaccine tags
+    const followUpRegion = await screen.findByRole("region", { name: copy.followUpTitle });
+    const pregnantRow = within(followUpRegion).getByRole("group", { name: copy.q_is_pregnant });
+    const tbeRow = within(followUpRegion).getByRole("group", {
+      name: copy.q_lives_or_visits_fsme_risk_area,
+    });
+    const pregnantItem = pregnantRow.closest("li")!;
+    const tbeItem = tbeRow.closest("li")!;
+    expect(within(pregnantItem).getByText(VACCINE_NAMES.influenza.en)).toBeInTheDocument();
+    expect(within(tbeItem).getByText(VACCINE_NAMES.fsme.en)).toBeInTheDocument();
+    expect(within(followUpRegion).queryByText(VACCINE_NAMES.dt_dtpa.en)).not.toBeInTheDocument();
+    expect(fetcher).toHaveBeenCalledTimes(1);
+
+    // Answer TBE risk area = No inline -> re-evaluates in place and resolves FSME without leaving VerdictDashboard
+    const fsmeCard = screen.getByRole("article", { name: VACCINE_NAMES.fsme.en });
+    expect(within(fsmeCard).getByText("Information missing")).toBeInTheDocument();
+    fireEvent.click(within(tbeRow).getByRole("button", { name: copy.no }));
+    expect(await within(fsmeCard).findByText("Not indicated")).toBeInTheDocument();
+    expect(fetcher).toHaveBeenCalledTimes(2);
+    expect(
+      within(screen.getByRole("region", { name: copy.followUpTitle })).queryByRole("group", {
+        name: copy.q_lives_or_visits_fsme_risk_area,
+      }),
+    ).not.toBeInTheDocument();
+
+    // Answer Pregnant? = No inline -> resolves Influenza/COVID-19/RSV and hides the follow-up card completely
+    const fluCard = screen.getByRole("article", { name: VACCINE_NAMES.influenza.en });
+    expect(within(fluCard).getByText("Information missing")).toBeInTheDocument();
+    fireEvent.click(within(pregnantRow).getByRole("button", { name: copy.no }));
+    expect(await within(fluCard).findByText("Not indicated")).toBeInTheDocument();
+    expect(fetcher).toHaveBeenCalledTimes(3);
+    expect(screen.queryByRole("region", { name: copy.followUpTitle })).not.toBeInTheDocument();
+  });
+
+  it("supports clicking patient cards, balances Patient Mode cards in two masonry columns, and styles the co-administration table consistently", async () => {
+    const copy = DICTS.en;
+    const origMatchMedia = window.matchMedia;
+    vi.stubGlobal(
+      "matchMedia",
+      vi.fn((query: string) => ({
+        matches: query.includes("768px") || query.includes("1280px"),
+        media: query,
+        onchange: null,
+        addListener: vi.fn(),
+        removeListener: vi.fn(),
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+        dispatchEvent: vi.fn(),
+      })),
+    );
+    try {
+      render(<VaccTrackerApp />);
+      const headerLang = screen.getByRole("group", { name: DICTS.de.interface });
+      fireEvent.click(within(headerLang).getByRole("button", { name: "en" }));
+
+      // Load B5 and click the Allergies card header (outside textarea) -> selects & highlights the booklet region
+      const sampleBtn = screen.getByRole("button", { name: copy.loadSample });
+      fireEvent.keyDown(sampleBtn, { key: "ArrowDown" });
+      fireEvent.click(await screen.findByRole("menuitem", { name: "B5 · VD" }));
+      await screen.findByDisplayValue("Bexsero");
+
+      const allergiesCard = document.getElementById("panel-patient_allergies")!;
+      const allergiesBox = document.getElementById("box-patient_allergies")!;
+      expect(allergiesCard.className).toContain("cursor-pointer");
+      fireEvent.click(within(allergiesCard).getByText(copy.allergies));
+      expect(allergiesCard.className).toContain("bg-info-soft");
+      expect(allergiesBox.className).toContain("border-info");
+
+      // Proceed to Patient Mode on a 2-column viewport -> cards render in balanced two-column masonry with Up to date ahead of Not needed now
+      fireEvent.click(screen.getByRole("button", { name: copy.confirmAll }));
+      fireEvent.click(screen.getByRole("button", { name: copy.next }));
+      fireEvent.click(await screen.findByRole("button", { name: copy.allNo }));
+      fireEvent.click(screen.getByRole("button", { name: copy.evaluate }));
+      fireEvent.click(await screen.findByRole("button", { name: copy.showPatient }));
+
+      const patientHeading = await screen.findByRole("heading", { level: 1, name: copy.appName });
+      const reportArticle = patientHeading.closest("article")!;
+      // Two independent flex columns eliminate locked-row gaps between short and tall cards
+      const masonryWrapper = reportArticle.querySelector(".grid.grid-cols-2.items-start")!;
+      expect(masonryWrapper).not.toBeNull();
+      const columns = masonryWrapper.querySelectorAll(":scope > .flex.flex-col");
+      expect(columns).toHaveLength(2);
+      expect(columns[0]!.children.length).toBeGreaterThan(0);
+      expect(columns[1]!.children.length).toBeGreaterThan(0);
+
+      // Co-administration section renders inside the printable report with rounded card styling
+      const planning = within(reportArticle).getByRole("region", { name: "Planning vaccines together" });
+      expect(planning.closest(".no-print")).toBeNull();
+    } finally {
+      window.matchMedia = origMatchMedia;
+    }
   });
 });

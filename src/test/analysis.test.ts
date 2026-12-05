@@ -537,4 +537,19 @@ describe("public deterministic analysis contract", () => {
       decision: { code: "scheduled_future", next_due_date: "2027-03-01", next_due_label: "01.03.2027" },
     });
   });
+
+  it("maps incomplete primary catch-up to due_now (never completed_no_booster) so Patient Mode never claims protection is complete", () => {
+    const incompletePrimary = reviewedSession();
+    // Only 2 full dT doses (requires 3) -> primary catch-up needed without a future date
+    incompletePrimary.vaccinations_extracted = [
+      dose("dt1", "1984-05-14", ["d", "T"], "Td"),
+      dose("dt2", "2004-09-07", ["d", "T"], "Td-pur"),
+    ];
+    const dtp = vaccine(incompletePrimary, "dtp");
+    expect(dtp.status).toBe("action_needed");
+    expect(dtp.decision.code).toBe("due_now");
+    expect(dtp.decision.next_due_label).toBe("Immediate");
+    expect(dtp.patient_explainer).not.toContain("Your protection is complete");
+    expect(dtp.patient_explainer).toContain("recommended for you now");
+  });
 });

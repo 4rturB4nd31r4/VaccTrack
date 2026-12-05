@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useMemo } from "react";
 import {
   AlertTriangle,
   ArrowLeft,
@@ -14,6 +14,8 @@ import {
   FileWarning,
   HelpCircle,
   Keyboard,
+  Loader2,
+  MessageCircleQuestion,
   ShieldCheck,
   Stethoscope,
   Syringe,
@@ -30,13 +32,19 @@ import {
   resolveGranularStatus,
 } from "@/lib/analysis-copy";
 import { usingMock } from "@/lib/api";
-import { fmt } from "@/lib/i18n";
-import { getHistoryStatusDetails, inferHistoryStatus, type HistoryGap } from "@/lib/review";
+import { VACCINE_NAMES, fmt } from "@/lib/i18n";
+import {
+  getHistoryStatusDetails,
+  inferHistoryStatus,
+  toWirePayload,
+  type HistoryGap,
+} from "@/lib/review";
 import { formatOfficialSources } from "@/lib/sourceDisplay";
 import { compactSourceText, formatSourceReference } from "@/lib/sourceLinks";
 import { matchesVaccineEntry } from "@/lib/vaccineMap";
+import { evaluateSession } from "@/server/rules";
 import { vaccineKey, type AnalysisStatus, type AnalysisVaccine } from "@/types/analysis";
-import type { HistoryStatus } from "@/types/contract";
+import type { FollowUpQuestion, HistoryStatus } from "@/types/contract";
 import { cn } from "@/lib/utils";
 
 const historyTone: Record<HistoryStatus, string> = {
@@ -421,6 +429,10 @@ export function VerdictDashboard() {
   const {
     t,
     evaluation,
+    evaluationPending = false,
+    evaluationError = null,
+    answerFollowUp,
+    runEvaluation,
     setView,
     payload,
     clearSelection,
@@ -429,6 +441,33 @@ export function VerdictDashboard() {
     selectionOrigin,
     selectionSeq,
   } = useSession();
+
+  const blockingFollowUps = useMemo<FollowUpQuestion[]>(() => {
+    if (!evaluation) return [];
+    const unknownKeys = new Set(
+      evaluation.vaccines
+        .filter((v) => v.status === "unknown" || v.decision.code === "unknown_missing_data")
+        .map((v) => vaccineKey(v.id)),
+    );
+    if (unknownKeys.size === 0) return [];
+    const wire = toWirePayload(payload);
+    const assessed = evaluateSession({
+      ...wire,
+      session_context: {
+        ...wire.session_context,
+        app_language: evaluation.language,
+        requested_vaccines: evaluation.vaccines.map((v) => vaccineKey(v.id)),
+      },
+    });
+    const out: FollowUpQuestion[] = [];
+    for (const item of assessed.pending_follow_up_questions) {
+      if (payload.pharmacist_triage[item.field] !== null) continue;
+      const affected = item.affects_vaccines.filter((key) => unknownKeys.has(key));
+      if (affected.length === 0) continue;
+      out.push({ ...item, affects_vaccines: affected });
+    }
+    return out;
+  }, [evaluation, payload]);
 
   useEffect(() => {
     if (!evaluation || selectionOrigin !== "booklet" || !selectedId) return;
@@ -472,11 +511,34 @@ export function VerdictDashboard() {
           <span className="rounded-full border bg-card px-2.5 py-1 font-mono text-xs font-semibold">
             {patient.canton}
           </span>
+          {evaluationPending && (
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-border bg-secondary px-2.5 py-1 text-xs text-muted-foreground">
+              <Loader2 className="size-3 animate-spin" />
+              {t.followUpUpdating}
+            </span>
+          )}
           <Button onClick={() => setView("patient")}>
             <UserRound /> {t.showPatient}
           </Button>
         </div>
       </div>
+      {evaluationError && (
+        <div
+          role="alert"
+          className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-danger/35 bg-danger-soft px-3.5 py-2.5 text-xs text-danger"
+        >
+          <span>{t[`api_${evaluationError}`]}</span>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            className="h-7 px-2.5 text-xs"
+            onClick={() => void runEvaluation?.(payload, { preserveCurrent: true })}
+          >
+            {t.followUpRetry}
+          </Button>
+        </div>
+      )}
       {(usingMock || isMockSession) && (
         <p className="rounded-xl border border-info/25 bg-info-soft px-3.5 py-2 text-xs text-info">
           {t.mockNote}
@@ -534,6 +596,72 @@ export function VerdictDashboard() {
             <li key={reason}>{reason}</li>
           ))}
         </ul>
+      )}
+      {blockingFollowUps.length > 0 && (
+        <section
+          aria-labelledby="blocking-followups-title"
+          className="space-y-3 rounded-xl border border-primary/30 bg-accent/45 p-4"
+        >
+          <div className="flex flex-wrap items-start justify-between gap-2">
+            <div className="flex items-start gap-2.5">
+              <MessageCircleQuestion className="mt-0.5 size-4.5 shrink-0 text-primary" />
+              <div className="min-w-0 space-y-0.5">
+                <h2 id="blocking-followups-title" className="text-sm font-semibold text-foreground">
+                  {t.followUpTitle}
+                </h2>
+                <p className="text-xs text-muted-foreground">{t.followUpSubtitle}</p>
+              </div>
+            </div>
+            {evaluationPending && (
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-card px-2.5 py-0.5 text-[11px] font-medium text-muted-foreground ring-1 ring-border/80">
+                <Loader2 className="size-3 animate-spin" />
+                {t.followUpUpdating}
+              </span>
+            )}
+          </div>
+          <ul className="space-y-2">
+            {blockingFollowUps.map((item) => (
+              <li
+                key={item.field}
+                className="flex flex-col gap-2 rounded-lg border border-border/80 bg-card px-3 py-2.5 sm:flex-row sm:items-center sm:justify-between"
+              >
+                <div className="min-w-0 space-y-1.5">
+                  <p className="text-sm font-medium leading-snug text-foreground">{item.question}</p>
+                  <div className="flex flex-wrap gap-1">
+                    {item.affects_vaccines.map((key) => (
+                      <span
+                        key={key}
+                        className="rounded-full border border-border/80 bg-secondary/70 px-2 py-0.5 text-[11px] font-medium text-muted-foreground"
+                      >
+                        {VACCINE_NAMES[key][evaluation.language]}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+                <div
+                  role="group"
+                  aria-label={item.question}
+                  className="inline-flex shrink-0 self-start rounded-md border bg-background p-0.5 sm:self-center"
+                >
+                  <button
+                    type="button"
+                    onClick={() => answerFollowUp?.({ [item.field]: false })}
+                    className="cursor-pointer rounded px-3 py-1 text-xs font-medium text-foreground transition-colors hover:bg-ink hover:text-ink-foreground"
+                  >
+                    {t.no}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => answerFollowUp?.({ [item.field]: true })}
+                    className="cursor-pointer rounded px-3 py-1 text-xs font-medium text-foreground transition-colors hover:bg-primary hover:text-primary-foreground"
+                  >
+                    {t.yes}
+                  </button>
+                </div>
+              </li>
+            ))}
+          </ul>
+        </section>
       )}
       <MasonryGrid
         items={sortedVaccines}
