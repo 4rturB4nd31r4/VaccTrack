@@ -15,6 +15,7 @@ import {
   Syringe,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { CoadministrationTable } from "@/components/CoadministrationTable";
 import { useSession } from "@/state/useSessionStore";
 import { DICTS } from "@/lib/i18n";
 import {
@@ -339,6 +340,8 @@ export function PatientExplainer() {
             <PatientVaccineCard key={vaccine.id} vaccine={vaccine} lang={lang} />
           ))}
         </div>
+
+        <CoadministrationTable analysis={evaluation} />
 
         <p className="mt-6 border-t pt-4 text-xs leading-relaxed text-muted-foreground print:mt-4 print:pt-3">
           {pt.patientReportFooter}

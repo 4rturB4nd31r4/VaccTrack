@@ -1105,6 +1105,8 @@ describe("VaccTrackerApp UI flow", () => {
     fireEvent.click(screen.getByRole("button", { name: copy.showPatient }));
     const patientHeading = await screen.findByRole("heading", { level: 1, name: copy.appName });
     const reportArticle = patientHeading.closest("article")!;
+    const planning = within(reportArticle).getByRole("region", { name: "Impfungen gemeinsam planen" });
+    expect(planning.closest(".no-print")).toBeNull();
     expect(reportArticle.textContent).toContain(copy.patientReportTitle);
     expect(reportArticle.textContent).toContain(copy.patientReportFooter);
     expect(reportArticle.textContent).not.toContain("Sprachhilfe");
