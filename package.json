@@ -16,7 +16,7 @@
   "keywords": [],
   "author": "",
   "license": "ISC",
-  "type": "commonjs",
+  "type": "module",
   "bugs": {
     "url": "https://github.com/4rturB4nd31r4/Amazon.ia/issues"
   },
@@ -28,5 +28,9 @@
     "react-dom": "^19.3.1",
     "xlsx": "^0.18.5",
     "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/react": "19.3.3",
+    "typescript": "7.0.2"
   }
 }

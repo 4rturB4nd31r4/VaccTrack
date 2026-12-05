@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import { VisionTranscription } from "./schemas.js";
+import { VisionTranscription } from "./schemas";
 
 const TRANSCRIPTION_PROMPT = `Transcribe only what is visibly written in this fictional Swiss vaccination booklet.
 The image shows two pages in German or French. Read each visibly filled vaccination row, including

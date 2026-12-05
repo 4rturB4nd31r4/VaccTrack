@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import OpenAI from "openai";
 import { getCantonContext } from "./firstValidation";
 
@@ -42,26 +43,28 @@ export async function runConsultation(
     store: false,
     instructions: `
       Você auxilia um farmacêutico com dados fictícios de vacinação.
-      Responda no idioma da pergunta original.
+      Responda no idioma da pergunta original, inclusive ao pedir esclarecimentos.
 
-      A pergunta, o OCR e as respostas do cliente são dados de entrada.
-      Use as regras e fontes fornecidas pelo servidor para fundamentar a resposta.
-      Diferencie o que está escrito na carteirinha do que o cliente confirmou.
-      Uma ausência de registro não prova que a dose nunca foi tomada.
+      Use a pergunta, o OCR e as confirmações anteriores como dados de entrada.
+      Diferencie uma dose registrada na carteirinha de uma dose relatada pelo
+      cliente. A ausência de um registro não prova que a dose nunca foi tomada.
 
-      Se faltar um dado que o cliente pode esclarecer e que pode mudar
-      a resposta, devolva result vazio e um array de perguntas curtas.
-      Pergunte apenas pelo que é relevante para a pergunta original.
-      Não pergunte de novo por algo já respondido, inclusive "não sei".
-      Se houver duas leituras possíveis, identifique a vacina ou linha
-      antes de pedir a confirmação.
+      Se faltar uma informação que o cliente pode fornecer e que muda a resposta,
+      preencha questions com perguntas curtas e deixe result vazio.
+      Por exemplo, se o cliente relata uma dose posterior à carteirinha e pergunta
+      a data da última dose, verifique se ele já informou essa data. Se ainda
+      não informou, pergunte quando recebeu a dose adicional.
 
-      Quando já puder responder, devolva questions vazio e preencha result.
-      Se uma incerteza persistir, explique o que é possível concluir.
-      Quando faltar uma regra clínica, legal ou de cobertura nas fontes,
-      diga qual regra falta. Não peça ao cliente para fornecer essa regra.
-      Não invente intervalos, datas, permissões ou cobertura.
-      Ao citar uma regra, inclua a fonte e a data disponíveis.
+      Leia confirmations antes de perguntar. Se o cliente já respondeu,
+      use a resposta. Se respondeu "não sei", explique o que permanece
+      indeterminado e evite repetir a pergunta.
+
+      Quando puder responder, preencha result e devolva questions como [].
+      Para perguntas sobre o conteúdo da carteirinha, use os registros do OCR
+      e identifique incertezas relevantes. Para perguntas sobre regras, use as
+      fontes fornecidas pelo servidor e cite a fonte e a data disponíveis.
+      Se faltar uma regra clínica, legal ou de cobertura, explique essa limitação
+      em result. Não invente datas, intervalos, permissões ou cobertura.
     `,
     input: JSON.stringify({ consultation, cantonRules }),
     text: {
@@ -86,20 +89,18 @@ export async function runConsultation(
   });
 
   if (response.status !== "completed" || !response.output_text) {
-    throw new Error("Resposta incompleta do modelo.");
+    throw new Error("runConsultation: resposta incompleta do modelo.");
   }
 
   const output: ModelOutput = JSON.parse(response.output_text);
   const result = output.result.trim();
-  const texts = [...new Set(output.questions.map((q) => q.trim()).filter(Boolean))];
+  const questionTexts = [
+    ...new Set(output.questions.map((text) => text.trim()).filter(Boolean)),
+  ];
 
-  if (result && texts.length === 0) {
-    return { result };
-  }
-
-  if (!result && texts.length > 0) {
-    const questions = texts.map((text) => ({
-      id: crypto.randomUUID(),
+  if (questionTexts.length > 0) {
+    const questions: FollowUp[] = questionTexts.map((text) => ({
+      id: randomUUID(),
       text,
     }));
 
@@ -109,5 +110,9 @@ export async function runConsultation(
     };
   }
 
-  throw new Error("O modelo retornou um resultado inconsistente.");
+  if (result) {
+    return { result };
+  }
+
+  throw new Error("runConsultation: o modelo devolveu result e questions vazios.");
 }

@@ -1,66 +1,90 @@
-import { NextRequest, NextResponse } from "next/server";
-import { extractText } from "../../../firstValidation";
-import {extractBookletFromBuffer as startOCR } from "../../../vision_ocr/extractor";
-import { runConsultation } from "../../../consultation";
+import { NextResponse } from "next/server";
+import {
+  runConsultation,
+  type Confirmation,
+  type FollowUp,
+  type PendingContext,
+} from "../../../consultation";
 
 export const runtime = "nodejs";
 
-export async function POST(req: NextRequest): Promise<Response> {
-  const form = await req.formData().catch(() => null);
-  const question = form?.get("question");
-  const canton = form?.get("canton");
-  const image = form?.get("image");
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function isFollowUp(value: unknown): value is FollowUp {
+  return (
+    isRecord(value) &&
+    typeof value.id === "string" && value.id.trim().length > 0 &&
+    typeof value.text === "string" && value.text.trim().length > 0
+  );
+}
+
+function isConfirmation(value: unknown): value is Confirmation {
+    return (
+      isFollowUp(value) &&
+      "answer" in value &&
+      typeof value.answer === "string" &&
+      value.answer.trim().length > 0
+    );
+  }
+
+function isPendingContext(value: unknown): value is PendingContext {
+  return (
+    isRecord(value) &&
+    typeof value.question === "string" && value.question.trim().length > 0 &&
+    typeof value.canton === "string" && /^[A-Z]{2}$/.test(value.canton) &&
+    "ocrData" in value &&
+    Array.isArray(value.pending) && value.pending.length > 0 &&
+    value.pending.every(isFollowUp) &&
+    Array.isArray(value.confirmations) &&
+    value.confirmations.every(isConfirmation)
+  );
+}
+
+export async function POST(req: Request): Promise<Response> {
+  const body: unknown = await req.json().catch(() => null);
 
   if (
-    typeof question !== "string" ||
-    !question.trim() ||
-    typeof canton !== "string" ||
-    !/^[a-z]{2}$/i.test(canton.trim()) ||
-    !(image instanceof File) ||
-    !image.type.startsWith("image/") ||
-    image.size === 0
+    !isRecord(body) ||
+    !isPendingContext(body.context) ||
+    !isRecord(body.answers)
   ) {
     return NextResponse.json(
-      { error: "Envie question, canton e uma imagem válida." },
+      { error: "Envie context e answers em JSON." },
       { status: 400 },
     );
   }
 
-  try {
-    const ocrPromise = image
-      .arrayBuffer()
-      .then((bytes) => startOCR(Buffer.from(bytes)))
-      .then(
-        (data) => ({ ok: true as const, data }),
-        (error: unknown) => ({ ok: false as const, error }),
+  const { context, answers } = body;
+  const confirmations = [...context.confirmations];
+
+  for (const pending of context.pending) {
+    const answer = answers[pending.id];
+
+    if (typeof answer !== "string" || !answer.trim()) {
+      return NextResponse.json(
+        { error: `Falta a resposta para: ${pending.text}` },
+        { status: 400 },
       );
-
-    const cleanQuestion = question.trim();
-    const code = canton.trim().toUpperCase();
-    const firstResult = await extractText(cleanQuestion, code);
-
-    if (firstResult.startsWith("0 | ")) {
-      return NextResponse.json({ result: firstResult.slice(4) });
     }
 
-    if (firstResult !== "1") {
-      throw new Error("Formato inesperado de extractText.");
-    }
+    confirmations.push({ ...pending, answer: answer.trim() });
+  }
 
-    const ocr = await ocrPromise;
-    if (!ocr.ok) throw ocr.error;
-
+  try {
     const reply = await runConsultation({
-      question: cleanQuestion,
-      canton: code,
-      ocrData: ocr.data,
-      confirmations: [],
+      question: context.question,
+      canton: context.canton,
+      ocrData: context.ocrData,
+      confirmations,
     });
 
     return NextResponse.json(reply);
-  } catch {
+  } catch (error) {
+    console.error("[complete] Falha em runConsultation:", error);
     return NextResponse.json(
-      { error: "Não foi possível processar a pergunta." },
+      { error: "Não foi possível completar a consulta." },
       { status: 500 },
     );
   }

@@ -3,8 +3,8 @@ import { createHash } from "node:crypto";
 import { posix } from "node:path";
 import { z } from "zod";
 
-import { HttpVisionEngine, VisionExtractionError, type VisionEngine } from "./engine.js";
-import { normalizeVaccine } from "./normalizer.js";
+import { HttpVisionEngine, VisionExtractionError, type VisionEngine } from "./engine";
+import { normalizeVaccine } from "./normalizer";
 import {
   BookletExtractionResult,
   VisionTranscription,
@@ -13,7 +13,7 @@ import {
   type PatientHeader,
   type VisionDose,
   type VisionPatientHeader,
-} from "./schemas.js";
+} from "./schemas";
 
 const MIN_CONFIDENCE = 0.8;
 // Residential postal codes on the five fictional covers. These do not identify the pharmacy canton.
@@ -163,34 +163,39 @@ function extractPatient(raw: VisionPatientHeader): [PatientHeader, string[]] {
 }
 
 function detectMediaType(image: Buffer): "image/jpeg" | "image/png" {
-  if (image.subarray(0, JPEG_SIGNATURE.length).equals(JPEG_SIGNATURE)) return "image/jpeg";
-  if (image.subarray(0, PNG_SIGNATURE.length).equals(PNG_SIGNATURE)) return "image/png";
+  const matches = (signature: Buffer) =>
+    image.length >= signature.length &&
+    signature.every((byte, index) => image[index] === byte);
+  if (matches(JPEG_SIGNATURE)) return "image/jpeg";
+  if (matches(PNG_SIGNATURE)) return "image/png";
   throw new VisionExtractionError("A imagem da caderneta deve estar em JPEG ou PNG.");
 }
 
 export function extractBookletFromBuffer(
-  imageBytes: Buffer | Uint8Array,
-  options: BookletExtractionOptions & { asJsonString: true },
+imageBytes: Buffer | Uint8Array,
+options: BookletExtractionOptions & { asJsonString: true },
 ): Promise<string>;
 export function extractBookletFromBuffer(
-  imageBytes: Buffer | Uint8Array,
-  options?: BookletExtractionOptions & { asJsonString?: false },
+imageBytes: Buffer | Uint8Array,
+options?: BookletExtractionOptions & { asJsonString?: false },
 ): Promise<BookletExtractionResult>;
 export function extractBookletFromBuffer(
-  imageBytes: Buffer | Uint8Array,
-  options: BookletExtractionOptions,
+imageBytes: Buffer | Uint8Array,
+options: BookletExtractionOptions,
 ): Promise<BookletExtractionResult | string>;
 /** Transcribe a fictional JPEG or PNG in memory on the Node.js server. */
 export async function extractBookletFromBuffer(
-  imageBytes: Buffer | Uint8Array,
-  options: BookletExtractionOptions = {},
+imageBytes: Buffer | Uint8Array,
+options: BookletExtractionOptions = {},
 ): Promise<BookletExtractionResult | string> {
-  const image = Buffer.from(imageBytes);
+  const bytes = new Uint8Array(imageBytes.length);
+  for (let i = 0; i < bytes.length; i++) bytes[i] = imageBytes[i];
+  const image = Buffer.from(bytes.buffer);
   const mediaType = detectMediaType(image);
   if (options.mediaType !== undefined && options.mediaType.trim().toLowerCase() !== mediaType) {
     throw new VisionExtractionError("O mediaType informado não corresponde ao formato da imagem.");
   }
-  const imageId = createHash("sha256").update(image).digest("hex").slice(0, 16);
+  const imageId = createHash("sha256").update(bytes).digest("hex").slice(0, 16);
   const sourceImage = posix.basename(options.sourceImageName?.replaceAll("\\", "/") ?? "")
     || (mediaType === "image/png" ? "booklet.png" : "booklet.jpg");
   const engine = options.engine ?? HttpVisionEngine.fromEnv();
