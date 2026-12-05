@@ -34,12 +34,19 @@ function DemoHarness({ id }: { id: "B1" | "B2" | "B3" | "B4" | "B5" }) {
 
   if (view === "patient") return <PatientExplainer />;
   if (view === "verdict") return <VerdictDashboard />;
+  if (view === "triage") {
+    return (
+      <>
+        <BookletViewer />
+        <TriagePanel />
+      </>
+    );
+  }
   return (
     <>
       <BookletViewer />
       <PatientPanel />
       <ExtractionTable />
-      <TriagePanel />
     </>
   );
 }
@@ -82,14 +89,25 @@ describe("VaccineNavigatorApp UI flow", () => {
     const b2Item = await screen.findByRole("menuitem", { name: "B2 · NE" });
     fireEvent.click(b2Item);
 
-    // Loaded B2 mock rows locally
+    // Loaded B2 mock rows locally on the patient & vaccinations screen (triage hidden until Next)
     expect(await screen.findByDisplayValue("Td-pur")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: copy.evaluate })).not.toBeInTheDocument();
+    expect(screen.getByText(copy.blockers)).toBeInTheDocument();
+    const nextBtn = screen.getByRole("button", { name: copy.next });
+    expect(nextBtn).toBeDisabled();
     for (const btn of screen.getAllByRole("button", { name: copy.confirm })) {
       fireEvent.click(btn);
     }
+    expect(nextBtn).toBeEnabled();
 
-    // Evaluate locally with mockEngine (zero fetch calls)
-    fireEvent.click(screen.getByRole("button", { name: copy.evaluate }));
+    // Advance to Triage, verify back navigation works, then return and evaluate locally (zero fetch calls)
+    fireEvent.click(nextBtn);
+    const backToExtraction = await screen.findByRole("button", { name: copy.backToExtraction });
+    fireEvent.click(backToExtraction);
+    expect(await screen.findByDisplayValue("Td-pur")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: copy.next }));
+
+    fireEvent.click(await screen.findByRole("button", { name: copy.evaluate }));
     expect(await screen.findByText("67")).toBeInTheDocument();
     expect(screen.getByText(copy.mockNote)).toBeInTheDocument();
 
@@ -114,16 +132,17 @@ describe("VaccineNavigatorApp UI flow", () => {
     // Allergies field should display Penicillin?
     expect(await screen.findByDisplayValue("Penicillin?")).toBeInTheDocument();
 
-    // Run evaluation
-    fireEvent.click(screen.getByRole("button", { name: /Analys/i }));
+    // Move to Triage and run evaluation
+    fireEvent.click(screen.getByRole("button", { name: DICTS.de.next }));
+    fireEvent.click(await screen.findByRole("button", { name: /Analys/i }));
 
     // The dashboard renders the result returned by the API.
     expect(await screen.findByText("78")).toBeInTheDocument();
     expect(screen.getByText("BE")).toBeInTheDocument();
 
-    // Return to the form, update triage, and analyse the updated snapshot.
-    fireEvent.click(screen.getByRole("button", { name: DICTS.de.backToReview }));
-    const group = screen.getByRole("radiogroup", { name: DICTS.de.q_is_pregnant });
+    // Return to triage, update triage, and analyse the updated snapshot.
+    fireEvent.click(screen.getByRole("button", { name: DICTS.de.backToTriage }));
+    const group = await screen.findByRole("radiogroup", { name: DICTS.de.q_is_pregnant });
     fireEvent.click(within(group).getByRole("radio", { name: DICTS.de.no }));
     fireEvent.click(screen.getByRole("button", { name: DICTS.de.evaluate }));
     await screen.findByRole("button", { name: DICTS.de.showPatient });
@@ -169,10 +188,14 @@ describe("VaccineNavigatorApp UI flow", () => {
     });
 
     expect(await screen.findByAltText(`${copy.page} 1`)).toHaveAttribute("src", "blob:fictional-booklet");
-    const analyse = screen.getByRole("button", { name: copy.evaluate });
-    expect(analyse).toBeDisabled();
+    const nextBtn = screen.getByRole("button", { name: copy.next });
+    expect(nextBtn).toBeDisabled();
+    expect(screen.getByText(copy.blockers)).toBeInTheDocument();
     const vaccine = screen.getByDisplayValue(row.vaccine_raw);
     fireEvent.click(within(vaccine.closest("tr")!).getByRole("button", { name: copy.confirm }));
+    expect(nextBtn).toBeEnabled();
+    fireEvent.click(nextBtn);
+    const analyse = await screen.findByRole("button", { name: copy.evaluate });
     expect(analyse).toBeEnabled();
     fireEvent.click(analyse);
     fireEvent.click(await screen.findByRole("button", { name: copy.showPatient }));
@@ -386,7 +409,6 @@ describe("VaccineNavigatorApp UI flow", () => {
         <>
           <PatientPanel />
           <ExtractionTable />
-          <TriagePanel />
         </>
       );
     };
@@ -402,9 +424,9 @@ describe("VaccineNavigatorApp UI flow", () => {
     );
 
     const confirmAllBtn = await screen.findByRole("button", { name: copy.confirmAll });
-    const analyseBtn = screen.getByRole("button", { name: copy.evaluate });
+    const nextBtn = screen.getByRole("button", { name: copy.next });
     expect(confirmAllBtn).toBeEnabled();
-    expect(analyseBtn).toBeDisabled();
+    expect(nextBtn).toBeDisabled();
     expect(screen.getAllByRole("button", { name: copy.confirm }).length).toBeGreaterThan(2);
 
     fireEvent.click(confirmAllBtn);
@@ -413,7 +435,7 @@ describe("VaccineNavigatorApp UI flow", () => {
     expect(screen.queryByRole("button", { name: copy.confirm })).not.toBeInTheDocument();
     // Ignored row stays ignored (Restore button still shown)
     expect(screen.getByRole("button", { name: copy.restore })).toBeInTheDocument();
-    expect(analyseBtn).toBeEnabled();
+    expect(nextBtn).toBeEnabled();
   });
 
   it("keeps triage defaults as Not asked and vaccines all selected, and switches triage with All No / All Not asked", async () => {
@@ -430,9 +452,10 @@ describe("VaccineNavigatorApp UI flow", () => {
     );
 
     await screen.findByDisplayValue("Td-pur");
+    fireEvent.click(screen.getByRole("button", { name: copy.next }));
 
     // Default: all 9 tri-state questions are "Not asked", prescription is "No"
-    const allNotAskedBtn = screen.getByRole("button", { name: copy.allNotAsked });
+    const allNotAskedBtn = await screen.findByRole("button", { name: copy.allNotAsked });
     const allNoBtn = screen.getByRole("button", { name: copy.allNo });
     expect(allNotAskedBtn).toBeDisabled();
     expect(allNoBtn).toBeEnabled();
@@ -554,12 +577,12 @@ describe("VaccineNavigatorApp UI flow", () => {
     fireEvent.click(await screen.findByRole("menuitem", { name: "B5 · VD" }));
     await screen.findByDisplayValue("Bexsero");
 
-    // Quick triage must NOT contain manual Booklet status or any secondary language toggle
+    // Confirm all, advance to triage (no manual Booklet status or secondary language toggle), and evaluate
+    fireEvent.click(screen.getByRole("button", { name: copyDe.confirmAll }));
+    fireEvent.click(screen.getByRole("button", { name: copyDe.next }));
+    expect(await screen.findByRole("button", { name: copyDe.evaluate })).toBeInTheDocument();
     expect(screen.queryByText(copyDe.history)).not.toBeInTheDocument();
     expect(screen.getAllByRole("group")).toHaveLength(1);
-
-    // Confirm all & evaluate -> Verdict displays inferred "Full booklet" status
-    fireEvent.click(screen.getByRole("button", { name: copyDe.confirmAll }));
     fireEvent.click(screen.getByRole("button", { name: copyDe.evaluate }));
     expect(await screen.findByText(new RegExp(copyDe.hist_from_booklet))).toBeInTheDocument();
     expect(screen.getByText(copyDe.hist_desc_from_booklet)).toBeInTheDocument();
@@ -693,10 +716,11 @@ describe("VaccineNavigatorApp UI flow", () => {
     );
 
     await screen.findByDisplayValue("Bexsero");
+    fireEvent.click(screen.getByRole("button", { name: copy.next }));
 
     // All 8 vaccine chips are enabled and pressed by default
-    const chips = CORE_VACCINES.map((key) =>
-      screen.getByRole("button", { name: VACCINE_NAMES[key].de }),
+    const chips = await Promise.all(
+      CORE_VACCINES.map((key) => screen.findByRole("button", { name: VACCINE_NAMES[key].de })),
     );
     for (const chip of chips) {
       expect(chip).toBeEnabled();
@@ -737,7 +761,8 @@ describe("VaccineNavigatorApp UI flow", () => {
     );
 
     await screen.findByDisplayValue("14.06.2004");
-    const cantonCombo = screen.getByRole("combobox", { name: copy.canton });
+    fireEvent.click(screen.getByRole("button", { name: copy.next }));
+    const cantonCombo = await screen.findByRole("combobox", { name: copy.canton });
     const cantonBox = document.getElementById("box-patient_canton")!;
     expect(cantonBox).not.toBeNull();
 

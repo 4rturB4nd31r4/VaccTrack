@@ -8,7 +8,7 @@ import { formatSwissDate } from "@/lib/dates";
 import { DICTS, type Dict } from "@/lib/i18n";
 import { ApiError, evaluate, extract, errorCode, usingMock, type ApiErrorCode } from "@/lib/api";
 
-export type View = "review" | "verdict" | "patient";
+export type View = "review" | "triage" | "verdict" | "patient";
 export type SelectionOrigin = "panel" | "booklet";
 
 interface Store {
@@ -84,7 +84,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const setPayload = useCallback((fn: (p: VaccineSessionPayload) => VaccineSessionPayload) => {
     cancelEvaluation();
     setEvaluation(null);
-    setCurrentView("review");
+    setCurrentView((current) => (current === "triage" ? "triage" : "review"));
     setP(fn);
   }, [cancelEvaluation]);
   const clearSelection = useCallback(() => {
@@ -93,7 +93,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     setFocusIds([]);
   }, []);
   const setView = useCallback((next: View) => {
-    if (next === "review") cancelEvaluation();
+    if (next === "review" || next === "triage") cancelEvaluation();
     clearSelection();
     setCurrentView(next);
   }, [cancelEvaluation, clearSelection]);
@@ -129,7 +129,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     if (language === appLang) return;
     const next = { ...payload, session_context: { ...payload.session_context, app_language: language } };
     setP(next);
-    if (view !== "review" || evaluationPending) {
+    if (view === "verdict" || view === "patient" || evaluationPending) {
       void runEvaluation(next, { preserveCurrent: true });
     }
   }, [appLang, evaluationPending, payload, runEvaluation, view]);

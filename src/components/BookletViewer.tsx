@@ -300,9 +300,14 @@ export function BookletViewer() {
         pe.birth_date.anchor_id,
         pe.allergies.anchor_id,
         pe.remarks.anchor_id,
-        ...(pe.inferred_canton_from_zip && pe.inferred_canton_region ? [CANTON_ANCHOR_ID] : []),
         ...payload.vaccinations_extracted.filter((v) => !v.ignored).map((v) => v.id),
       ]);
+    }
+    if (view === "triage") {
+      const pe = payload.patient_extracted;
+      return new Set<string>(
+        pe.inferred_canton_from_zip && pe.inferred_canton_region ? [CANTON_ANCHOR_ID] : [],
+      );
     }
     if (view === "verdict" && evaluation) {
       const keys = evaluation.vaccines.map((vaccine) => vaccineKey(vaccine.id));
@@ -359,7 +364,11 @@ export function BookletViewer() {
       <div className="flex h-full min-h-[320px] flex-col items-center justify-center gap-3 rounded-lg border border-dashed bg-card p-6 text-center text-sm text-muted-foreground">
         <Keyboard className="size-6" />
         <p>{t.sidebar_no_booklet}</p>
-        {!usingMock && !isMockSession && <UploadNotice />}
+        {!usingMock && !isMockSession && (
+        <div className="shrink-0">
+          <UploadNotice />
+        </div>
+      )}
         <Button variant="outline" size="sm" disabled={uploadDisabled} onClick={() => addRef.current?.click()}>
           <Plus /> {t.addPage}
         </Button>
@@ -381,7 +390,7 @@ export function BookletViewer() {
   return (
     <div className="flex h-full min-h-0 flex-col gap-2">
       <div
-        className="relative min-h-[320px] flex-1 overflow-hidden rounded-lg border bg-ink"
+        className="relative min-h-[280px] flex-1 overflow-hidden rounded-lg border bg-ink lg:min-h-0"
         onMouseLeave={() => setHoveredId(null)}
       >
         <TransformWrapper
@@ -520,7 +529,7 @@ export function BookletViewer() {
           </Button>
         </div>
       </div>
-      <div className="flex gap-2 overflow-x-auto pb-1">
+      <div className="flex shrink-0 gap-2 overflow-x-auto pb-1">
         {pages.map((p, i) => (
           <button
             key={p.page_id}
@@ -563,7 +572,11 @@ export function BookletViewer() {
           }}
         />
       </div>
-      {!usingMock && !isMockSession && <UploadNotice />}
+      {!usingMock && !isMockSession && (
+        <div className="shrink-0">
+          <UploadNotice />
+        </div>
+      )}
     </div>
   );
 }

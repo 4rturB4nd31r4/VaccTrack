@@ -148,10 +148,10 @@ export function VerdictDashboard() {
           size="sm"
           onClick={() => {
             clearSelection();
-            setView("review");
+            setView("triage");
           }}
         >
-          <ArrowLeft /> {t.backToReview}
+          <ArrowLeft /> {t.backToTriage}
         </Button>
         <div className="flex items-center gap-3 text-sm">
           {patient.age !== null && <span>{t.age}: <span className="font-mono font-semibold">{patient.age}</span> {t.years}</span>}

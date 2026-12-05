@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { AlertTriangle, Check, ChevronsUpDown, Loader2, ScanSearch } from "lucide-react";
+import { AlertTriangle, ArrowLeft, Check, ChevronsUpDown, Loader2, ScanSearch } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import {
@@ -222,7 +222,18 @@ function CantonPicker({
 }
 
 export function TriagePanel() {
-  const { t, appLang, payload, setPayload, birthInput, runEvaluation, evaluationPending, evaluationError, extractionPending } = useSession();
+  const {
+    t,
+    appLang,
+    payload,
+    setPayload,
+    birthInput,
+    runEvaluation,
+    evaluationPending,
+    evaluationError,
+    extractionPending,
+    setView,
+  } = useSession();
   const ctx = payload.session_context;
   const tri = payload.pharmacist_triage;
   const b = getBlockers(payload, birthInput);
@@ -264,6 +275,17 @@ export function TriagePanel() {
 
   return (
     <section className="space-y-4 rounded-lg border bg-card p-4 shadow-panel">
+      <div>
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          className="-ml-2"
+          onClick={() => setView("review")}
+        >
+          <ArrowLeft /> {t.backToExtraction}
+        </Button>
+      </div>
       <div className="max-w-sm space-y-1">
         <label className="text-xs font-medium text-muted-foreground">{t.canton} *</label>
         <CantonPicker

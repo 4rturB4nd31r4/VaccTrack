@@ -8,7 +8,14 @@ import {
   parseRawDate,
   parseSwissDate,
 } from "@/lib/dates";
-import { canEvaluate, emptyTriage, getBlockers, inferHistoryStatus, toWirePayload } from "@/lib/review";
+import {
+  canEvaluate,
+  canProceedToTriage,
+  emptyTriage,
+  getBlockers,
+  inferHistoryStatus,
+  toWirePayload,
+} from "@/lib/review";
 import { emptySession } from "@/lib/session";
 import { inferAntigensFromLabel } from "@/lib/vaccineMap";
 import { mockAnalysis, mockEvaluate } from "@/mocks/mockEngine";
@@ -231,9 +238,16 @@ describe("Evaluate is blocked until review", () => {
     p.session_context.requested_vaccines = [];
     const blockers = getBlockers(p, "30.09.2007");
     expect(blockers.noVaccines).toBe(true);
+    expect(canProceedToTriage(blockers)).toBe(true);
     expect(canEvaluate(blockers)).toBe(false);
 
+    // Missing canton still allows moving from Review to Triage, while blocking final evaluation
+    p.session_context.pharmacy_canton = "";
     p.session_context.requested_vaccines = ["herpes_zoster", "rsv"];
+    expect(canProceedToTriage(getBlockers(p, "30.09.2007"))).toBe(true);
+    expect(canEvaluate(getBlockers(p, "30.09.2007"))).toBe(false);
+
+    p.session_context.pharmacy_canton = "VD";
     expect(canEvaluate(getBlockers(p, "30.09.2007"))).toBe(true);
     expect(mockAnalysis(p).vaccines.map((v) => v.id)).toEqual(["herpes_zoster", "rsv"]);
   });
