@@ -7,8 +7,8 @@
 </p>
 
 <p align="center">
-  <a href="docs/vacctracker-demo.mp4">
-    <img alt="Watch 5:04 Demo" src="https://img.shields.io/badge/▶_Watch_Demo-5%3A04_MP4-ea580c?style=for-the-badge" />
+  <a href="https://youtu.be/BbMSUehDp08">
+    <img alt="Watch 5:04 Demo" src="https://img.shields.io/badge/▶_Watch_Demo-5%3A04_YouTube-ea580c?style=for-the-badge&logo=youtube&logoColor=white" />
   </a>
   <img alt="Tests" src="https://img.shields.io/badge/Tests-200_passing_(17_suites)-16a34a?style=for-the-badge" />
   <img alt="Cantons" src="https://img.shields.io/badge/Swiss_Cantons-26_(208_rules)-0f172a?style=for-the-badge" />
@@ -49,11 +49,15 @@ A pharmacist uploads or photographs a paper vaccination booklet, reviews extract
 
 ## Demo Walkthrough
 
-Watch the full end-to-end application walkthrough (**5:04**, MP4, 26.1 MB):
+<p align="center">
+  <a href="https://youtu.be/BbMSUehDp08">
+    <img width="760" alt="Watch the full VaccTracker 5:04 walkthrough on YouTube" src="https://img.youtube.com/vi/BbMSUehDp08/maxresdefault.jpg" />
+  </a>
+  <br />
+  <a href="https://youtu.be/BbMSUehDp08"><strong>▶ Watch the full VaccTracker walkthrough on YouTube (5:04)</strong></a>
+</p>
 
-> **[▶ Open `docs/vacctracker-demo.mp4` (5:04 full walkthrough)](docs/vacctracker-demo.mp4)**
-
-The video walks through the complete pharmacy-counter flow—from live paper booklet upload and interactive bounding-box verification through contextual triage, deterministic per-vaccine verdicts, inline follow-up resolution, transparent dose calculations, verbatim official Swiss sources, printable Patient Mode with `.ics` reminders and pairwise co-administration planning, live 4-language switching, and mobile/tablet adaptation.
+The walkthrough covers the complete pharmacy-counter flow—from live paper booklet upload and interactive bounding-box verification through contextual triage, deterministic per-vaccine verdicts, inline follow-up resolution, transparent dose calculations, verbatim official Swiss sources, printable Patient Mode with `.ics` reminders and pairwise co-administration planning, live 4-language switching, and mobile/tablet adaptation.
 
 ---
 
@@ -371,7 +375,7 @@ node scripts/benchmark.mjs --live --base http://127.0.0.1:3000 --lang fr --runs 
 .
 ├── app/                   # Next.js App Router pages, layout, global CSS, and /api/v1/* routes
 ├── consultation.ts        # Top-level evaluation orchestrator (computeAnalysis + optional wording)
-├── docs/                  # README banner, demo walkthrough video (vacctracker-demo.mp4) & benchmark reports
+├── docs/                  # README banner and verified benchmark reports
 ├── GSK_Data_Pack/         # Frozen 2026-12-02 Swiss official documents, cantonal table & booklets
 ├── public/booklets/       # Fictional sample booklet spreads served for sample mode
 ├── scripts/               # Evidence corpus verifier/generator & 5-pillar benchmark CLI
