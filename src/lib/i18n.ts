@@ -1067,3 +1067,8 @@ export const READ_LABELS: Record<ReadStatus, Record<Lang, string>> = {
 export function fmt(s: string, vars: Record<string, string | number>): string {
   return s.replace(/\{(\w+)\}/g, (_, k: string) => String(vars[k] ?? ""));
 }
+
+/** Localized colon with French narrow non-breaking space typography. */
+export function colonFor(lang: Lang): string {
+  return lang === "fr" ? "\u202f:" : ":";
+}

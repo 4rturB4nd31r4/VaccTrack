@@ -26,13 +26,14 @@ import { Button } from "@/components/ui/button";
 import { MasonryGrid } from "@/components/MasonryGrid";
 import { useSession } from "@/state/useSessionStore";
 import {
+  ANALYSIS_STATUS_PRIORITY,
   analysisText,
   granularStatusLabel,
   isExplicitlySelfPay,
   resolveGranularStatus,
 } from "@/lib/analysis-copy";
 import { usingMock } from "@/lib/api";
-import { VACCINE_NAMES, fmt } from "@/lib/i18n";
+import { VACCINE_NAMES, colonFor, fmt } from "@/lib/i18n";
 import {
   getHistoryStatusDetails,
   inferHistoryStatus,
@@ -43,7 +44,7 @@ import { formatOfficialSources } from "@/lib/sourceDisplay";
 import { compactSourceText, formatSourceReference } from "@/lib/sourceLinks";
 import { matchesVaccineEntry } from "@/lib/vaccineMap";
 import { evaluateSession } from "@/server/rules";
-import { vaccineKey, type AnalysisStatus, type AnalysisVaccine } from "@/types/analysis";
+import { vaccineKey, type AnalysisVaccine } from "@/types/analysis";
 import type { FollowUpQuestion, HistoryStatus } from "@/types/contract";
 import { cn } from "@/lib/utils";
 
@@ -52,16 +53,6 @@ const historyTone: Record<HistoryStatus, string> = {
   partial_booklet: "border-warning/60 bg-warning-soft text-foreground",
   manual_entry: "border-info/40 bg-info-soft text-foreground",
   unknown_no_booklet: "border-warning/60 bg-warning-soft text-foreground",
-};
-
-const STATUS_PRIORITY: Record<AnalysisStatus, number> = {
-  action_needed: 0,
-  booster_due: 0,
-  catch_up_needed: 0,
-  unknown: 1,
-  info_missing: 1,
-  ok: 2,
-  up_to_date: 2,
 };
 
 function HistoryIcon({ status }: { status: HistoryStatus }) {
@@ -75,10 +66,6 @@ function HistoryIcon({ status }: { status: HistoryStatus }) {
     case "unknown_no_booklet":
       return <AlertTriangle className="mt-0.5 size-4 shrink-0 text-warning" />;
   }
-}
-
-function colon(lang: string): string {
-  return lang === "fr" ? "\u202f:" : ":";
 }
 
 function splitStep(step: string): { label: string | null; detail: string } {
@@ -208,7 +195,7 @@ function Card({ vaccine }: { vaccine: AnalysisVaccine }) {
         <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
           <span className="font-medium text-muted-foreground">
             {t.nextDue}
-            {colon(lang)}
+            {colonFor(lang)}
           </span>
           <span className={nextDuePill}>{vaccine.decision.next_due_label}</span>
         </div>
@@ -220,7 +207,7 @@ function Card({ vaccine }: { vaccine: AnalysisVaccine }) {
         <div className="mt-2 flex items-center gap-1.5 text-[11px] text-muted-foreground">
           <span className="shrink-0 font-medium">
             {t.openSource}
-            {colon(lang)}
+            {colonFor(lang)}
           </span>
           {sourceRef.url ? (
             <a
@@ -304,7 +291,7 @@ function Card({ vaccine }: { vaccine: AnalysisVaccine }) {
                           <>
                             <span className="font-medium text-foreground">
                               {label}
-                              {colon(lang)}
+                              {colonFor(lang)}
                             </span>{" "}
                             {detail}
                           </>
@@ -376,7 +363,7 @@ function Card({ vaccine }: { vaccine: AnalysisVaccine }) {
                         <div key={item.label} className="min-w-0 break-words">
                           <dt className="inline font-medium text-foreground/85">
                             {item.label}
-                            {colon(lang)}
+                            {colonFor(lang)}
                           </dt>{" "}
                           <dd className="inline text-muted-foreground">{item.value}</dd>
                         </div>
@@ -387,7 +374,7 @@ function Card({ vaccine }: { vaccine: AnalysisVaccine }) {
                     <div className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11px] text-muted-foreground">
                       <span className="shrink-0 font-medium">
                         {t.openSource}
-                        {colon(lang)}
+                        {colonFor(lang)}
                       </span>
                       {source.link.url ? (
                         <a
@@ -484,7 +471,7 @@ export function VerdictDashboard() {
   if (!evaluation) return null;
   const patient = evaluation.patient_summary;
   const sortedVaccines = [...evaluation.vaccines].sort(
-    (a, b) => STATUS_PRIORITY[a.status] - STATUS_PRIORITY[b.status],
+    (a, b) => ANALYSIS_STATUS_PRIORITY[a.status] - ANALYSIS_STATUS_PRIORITY[b.status],
   );
 
   return (
@@ -505,7 +492,7 @@ export function VerdictDashboard() {
           {patient.age !== null && (
             <span className="rounded-full border bg-card px-2.5 py-1 text-xs">
               {t.age}
-              {colon(evaluation.language)}{" "}
+              {colonFor(evaluation.language)}{" "}
               <span className="font-mono font-semibold">{patient.age}</span> {t.years}
             </span>
           )}

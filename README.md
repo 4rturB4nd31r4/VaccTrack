@@ -1,23 +1,38 @@
-<img width="1775" height="433" alt="VaccTracker banner" src="https://github.com/user-attachments/assets/2a380505-813d-40ec-80e8-6bf2f97783f9" />
+<p align="center">
+  <img width="680" alt="VaccTracker — On track with your health" src="docs/vacctracker-banner.png" />
+</p>
 
-# VaccTracker — *On track with your health*
+<p align="center">
+  Pharmacy-counter vaccination decision support for Swiss pharmacists · <strong>Team Amazon.ia</strong> · <strong>GSK × START Hack League Zurich 2026</strong>
+</p>
 
-Pharmacy-counter vaccination decision support for Swiss pharmacists, built by **Team Amazon.ia** for the **GSK × START Hack League Zurich 2026**.
+<p align="center">
+  <a href="docs/vacctracker-demo.mp4">
+    <img alt="Watch 5:04 Demo" src="https://img.shields.io/badge/▶_Watch_Demo-5%3A04_MP4-ea580c?style=for-the-badge" />
+  </a>
+  <img alt="Tests" src="https://img.shields.io/badge/Tests-200_passing_(17_suites)-16a34a?style=for-the-badge" />
+  <img alt="Cantons" src="https://img.shields.io/badge/Swiss_Cantons-26_(208_rules)-0f172a?style=for-the-badge" />
+  <img alt="Languages" src="https://img.shields.io/badge/Languages-DE_·_FR_·_EN_·_IT-2563eb?style=for-the-badge" />
+  <img alt="Privacy" src="https://img.shields.io/badge/Storage-Zero_Persistence-475569?style=for-the-badge" />
+</p>
 
-A pharmacist uploads or photographs a paper vaccination booklet, reviews extracted entries side by side with bounding-box highlights, answers only the applicable clinical triage questions, and receives deterministic clinical, cantonal-legal, and OKP 2027 coverage verdicts—alongside a brand-neutral, printable plain-language Patient Mode (`DE` / `FR` / `EN` / `IT`). The brand slogan **“On track with your health”** is intentionally preserved in English across every language.
+---
 
-| Attribute | Value |
+A pharmacist uploads or photographs a paper vaccination booklet, reviews extracted entries side by side with bounding-box highlights, completes only the applicable clinical triage questions, and receives deterministic clinical, cantonal-legal, and OKP 2027 reimbursement verdicts—alongside a brand-neutral, printable plain-language Patient Mode (`DE` / `FR` / `EN` / `IT`). The brand slogan **“On track with your health”** is intentionally preserved in English across every language.
+
+| Specification | Value |
 | --- | --- |
-| **Reference date ("today")** | `2026-12-05` |
+| **Reference date ("today")** | `2026-12-05` (evaluating the **1 January 2027** Swiss pharmacy vaccination reform) |
 | **Official data freeze** | `2026-12-02` (`GSK_Data_Pack/`) |
 | **Evaluated vaccines (8)** | `influenza`, `covid19`, `fsme`, `herpes_zoster`, `dt_dtpa`, `pneumococcal`, `meningococcal`, `rsv` |
-| **Additional booklet vaccines** | MMR, Hepatitis A/B, HPV, travel vaccines (`Stamaril`, `Rabipur`, etc.) displayed in the unified vaccination list and confirmable as **Other (not evaluated)** (`OTHER`) |
-| **Cantonal coverage** | All 26 Swiss cantons (`26 × 8 = 208` rules) |
-| **Languages** | German (`DE`), French (`FR`), English (`EN`), Italian (`IT`) via a single header selector |
-| **Privacy & storage** | Zero persistence — session state lives strictly in browser memory, API responses send `Cache-Control: no-store`, and no patient data is written to disk |
+| **Additional booklet vaccines** | MMR, Hepatitis A/B, HPV, and travel vaccines (`Stamaril`, `Rabipur`, etc.) shown in the unified vaccination list and confirmable as **Other (not evaluated)** (`OTHER`) |
+| **Cantonal coverage** | All 26 Swiss cantons (`26 × 8 = 208` rules, SHA-256 verified) |
+| **Languages** | German (`DE`), French (`FR`), English (`EN`), Italian (`IT`) via one header selector |
+| **Privacy & storage** | Ephemeral browser memory only; stateless API (`Cache-Control: no-store`); nothing persisted to disk |
 
 ## Contents
 
+- [Demo Walkthrough](#demo-walkthrough)
 - [User Journey](#user-journey)
 - [Technical Workflow & Architecture](#technical-workflow--architecture)
 - [Counter Workflow & UI Capabilities](#counter-workflow--ui-capabilities)
@@ -29,6 +44,16 @@ A pharmacist uploads or photographs a paper vaccination booklet, reviews extract
 - [Codebase Architecture Map](#codebase-architecture-map)
 - [CASE Coverage](#case-coverage)
 - [Maintaining the Frozen Sources](#maintaining-the-frozen-sources)
+
+---
+
+## Demo Walkthrough
+
+Watch the full end-to-end application walkthrough (**5:04**, MP4, 26.1 MB):
+
+> **[▶ Open `docs/vacctracker-demo.mp4` (5:04 full walkthrough)](docs/vacctracker-demo.mp4)**
+
+The video walks through the complete pharmacy-counter flow—from live paper booklet upload and interactive bounding-box verification through contextual triage, deterministic per-vaccine verdicts, inline follow-up resolution, transparent dose calculations, verbatim official Swiss sources, printable Patient Mode with `.ics` reminders and pairwise co-administration planning, live 4-language switching, and mobile/tablet adaptation.
 
 ---
 
@@ -51,11 +76,12 @@ flowchart TD
 
 For each selected vaccine, VaccTracker separates three independent answers:
 
-1. **Clinical indication & timing** — whether a dose is due now, scheduled for a future date, complete, not indicated, or missing information.
-2. **Cantonal pharmacy permission** — whether a trained pharmacist in the selected canton may administer it without a prescription, for follow-up doses only, or whether medical referral is required.
-3. **OKP 2027 reimbursement** — whether basic insurance covers the vaccination without a prescription from 1 January 2027, whether it is self-pay (such as adult RSV), or whether coverage requires confirmation.
+1. **Clinical indication & timing** — due now, scheduled for a future date, complete, not indicated, or missing information.
+2. **Cantonal pharmacy permission** — allowed without prescription, follow-up doses only, not allowed in this canton, or medical assessment required.
+3. **OKP 2027 reimbursement** — covered without prescription from 1 January 2027, self-pay (e.g., adult RSV), or coverage to confirm.
 
-Whenever required evidence or patient data is missing, the engine abstains explicitly (`Information missing`) and cites the exact document or question needed to resolve it.
+> [!NOTE]
+> Whenever required evidence or patient data is missing, the engine abstains explicitly (`Information missing`) and cites the exact document or follow-up question needed rather than guessing.
 
 ---
 
@@ -135,16 +161,16 @@ Language assistance is skipped in demo mode or when unconfigured. Editing sessio
 | --- | --- | --- |
 | Session & navigation | [useSessionStore.tsx](src/state/useSessionStore.tsx), [api.ts](src/lib/api.ts) | Hold reviewed inputs in memory, submit requests, cancel stale evaluations, run in-place follow-up updates (`answerFollowUp`), and validate responses against `analysisResponseSchema`. |
 | OCR extraction | [extract route](app/api/v1/extract/route.ts), [vision_ocr/](vision_ocr/), [booklet-session.ts](src/server/booklet-session.ts) | Validate uploads, run transcription, normalize dates/antigens/regions, and preserve uncertainty for pharmacist review. |
-| Evaluation entry point | [evaluate route](app/api/v1/evaluate/route.ts), [consultation.ts](consultation.ts) | Validate session schema and review gates (`422 review_required`), sanitize inputs, and orchestrate evaluation plus optional editorial selection. |
+| Evaluation entry point | [evaluate route](app/api/v1/evaluate/route.ts), [consultation.ts](consultation.ts) | Validate session schema and review gates (`422 review_required`), sanitize inputs, and orchestrate evaluation plus optional text selection. |
 | Evidence retrieval | [evidence-pack.ts](src/server/evidence-pack.ts), [rules-manifest.ts](src/server/rules-manifest.ts) | Load cantonal workbook rows (`02_Cantonal_table.xlsx`), resolve `04_Sources_metadata.xlsx`, and verify PDF hashes against pinned approved revisions. |
 | Decision calculation | [analysis.ts](src/server/analysis.ts), [analysis-core.ts](src/lib/analysis-core.ts), [rules.ts](src/server/rules.ts), [rules-clinical.ts](src/server/rules-clinical.ts) | Compute clinical status, dates, cantonal permissions, OKP 2027 coverage, excipient checks, calculation traces, and exact citations. |
 | Optional wording | [gpt-evaluation.ts](src/server/gpt-evaluation.ts) | Select only among approved wording variants for `action_summary`, `calculation.steps`, and `patient_explainer`; never alters clinical or legal decisions. |
 | Presentation | [BookletViewer.tsx](src/components/BookletViewer.tsx), [ExtractionTable.tsx](src/components/ExtractionTable.tsx), [TriagePanel.tsx](src/components/TriagePanel.tsx), [VerdictDashboard.tsx](src/components/VerdictDashboard.tsx), [PatientExplainer.tsx](src/components/PatientExplainer.tsx), [CoadministrationTable.tsx](src/components/CoadministrationTable.tsx) | Provide the interactive booklet review workspace, contextual triage, verdict masonry cards with inline follow-ups, printable Patient Mode, `.ics` reminders, and co-administration table. |
 
-**Model authority & failure boundaries:**
-
-- **Two distinct model boundaries:** The vision provider receives booklet images strictly for transcription. The optional editorial model never sees booklet images or the full evidence pack—only approved localized text choices—and cannot alter eligibility, intervals, permissions, or coverage.
-- **Errors vs. clinical uncertainty:** Invalid payloads or unconfirmed review blockers return HTTP `400`/`422` errors. Valid requests with incomplete histories, unresolved notes, unanswered blocking triage questions, or unverified evidence return explicit `unknown` (`unknown_missing_data`) verdicts citing where to verify.
+> [!IMPORTANT]
+> **Strict model authority & failure boundaries**
+> - **Two isolated model roles:** The vision provider receives booklet images strictly for transcription. The optional editorial model never sees booklet images or the evidence pack—only pre-approved localized wording choices—and cannot alter eligibility, intervals, permissions, or coverage.
+> - **Errors vs. clinical uncertainty:** Invalid payloads or unconfirmed review blockers return HTTP `400` / `422`. Valid requests with incomplete histories, unresolved notes, unanswered blocking triage questions, or unverified evidence return explicit `unknown` (`unknown_missing_data`) verdicts citing where to verify.
 
 ---
 
@@ -159,19 +185,19 @@ Language assistance is skipped in demo mode or when unconfigured. Editing sessio
 ### Step 2 — Review Patient Data & Vaccinations
 
 - **Interactive booklet viewer:**
-  - Clicking any patient field card (**Date of birth**, **Allergies**, **Remarks**), vaccination row, or mapped booklet box pans and zooms smoothly to fit the full region (and highlights focused `date` / `vaccine` cells via `field_regions`).
-  - Hovering any patient field or vaccination row previews its region in blue on both panels, automatically switches pages if the item lives on another page, and resets a zoomed viewport if the hovered box is clipped or off-screen so the highlight is always visible.
+  - Clicking any patient field card (**Date of birth**, **Allergies**, **Remarks**), vaccination row, or mapped booklet box pans and zooms to fit the full region (and highlights focused `date` / `vaccine` cells via `field_regions`).
+  - Hovering any patient field or vaccination row previews its region in blue on both panels, automatically switches pages if the item lives on another page, and resets a zoomed viewport if the hovered box is clipped or off-screen.
   - Clicking outside selectable items, confirming a reading, switching pages, resetting zoom, or pressing `Escape` clears active highlights with zero sticky hover states.
 - **Strict validation & bulk confirmation:**
-  - **Confirm all** confirms all valid patient fields and vaccination rows in one step once no critical mistakes remain, while **+ Add dose** stays scoped to the vaccinations header.
-  - Manual rows start as neutral drafts (never flagged red while blank), block creating a second empty row until completed or deleted, and clean up automatically if booklet photos are uploaded via **+ Add page**.
-  - Red blockers—illegible/missing dates or vaccine labels, missing/invalid birth date, antigen mismatches, unrecognized non-`OTHER` labels, and malformed **Allergies** / **Remarks** (anything other than a comma-separated list, such as `"Penicillin?"`)—prevent individual confirmation, **Confirm all**, **Next**, and `POST /api/v1/evaluate` (`422`) until corrected or (for rows) explicitly ignored.
+  - **Confirm all** confirms all valid patient fields and vaccination rows in one click once no critical mistakes remain, while **+ Add dose** stays scoped to the vaccinations header.
+  - Manual rows start as neutral drafts, block creating a second empty row until completed or deleted, and clean up automatically if booklet photos are uploaded via **+ Add page**.
+  - Red blockers—illegible/missing dates or vaccine labels, missing/invalid birth date, antigen mismatches, unrecognized non-`OTHER` labels, and malformed **Allergies** / **Remarks** (anything other than a comma-separated list, such as `"Penicillin?"`)—prevent confirmation, **Next**, and `POST /api/v1/evaluate` (`422`) until fixed or (for rows) explicitly ignored.
   - Readable non-evaluated vaccines (such as `Stamaril` or `Rabipur`) can be marked **Other (not evaluated)** (`OTHER`) via the one-click **Other vaccine** button or antigen popover without degrading booklet status.
 
 ### Step 3 — Canton, Vaccines to Check & Contextual Quick Triage
 
 - **Auto-suggested pharmacy canton:** Valid Swiss postcodes extracted from the booklet cover pre-select the pharmacy canton with a 📍 indicator. Hovering or clicking the inferred 📍 suggestion (closed or inside the open dropdown) switches to the cover page and highlights the postcode region strictly one-way.
-- **Vaccines to check:** Positioned directly above Quick triage with all eight core vaccines selected by default; every vaccine can be freely toggled individually (at least one required).
+- **Vaccines to check:** Positioned directly above Quick triage with all eight core vaccines selected by default; every vaccine toggles individually (at least one required).
 - **Contextual filtering & logical ordering** ([triageRules.ts](src/lib/triageRules.ts), shared with [rules.ts](src/server/rules.ts)):
   - Hides questions that cannot affect the current consultation (with a localized count badge):
     - **Pregnant?** hidden when patient age > 55 (unless explicitly answered **Yes**; unanswered pregnancy above age 55 is treated as non-applicable in the engine so seniors are never blocked and adult RSV remains self-pay).
@@ -184,30 +210,30 @@ Language assistance is skipped in demo mode or when unconfigured. Editing sessio
 
 ### Step 4 — Verdicts, Inline Follow-Ups & Patient Mode
 
-- **Inferred booklet status banner:** Automatically classifies history (`from_booklet`, `partial_booklet`, `manual_entry`, `unknown_no_booklet`) and lists concrete, localized gaps (ignored rows, incomplete dates, unrecognized vaccines, localized self-reported/copied notes without double parentheses, unclear page warnings, and patient notes).
+- **Inferred booklet status banner:** Classifies history (`from_booklet`, `partial_booklet`, `manual_entry`, `unknown_no_booklet`) and lists localized concrete gaps (ignored rows, incomplete dates, unrecognized vaccines, localized self-reported/copied notes without double parentheses, unclear page warnings, and patient notes).
 - **Inline follow-up resolution:** Whenever one or more vaccines are **Information missing** due to unanswered triage questions, a **Questions that change the result** card appears directly above the verdict cards with only those blocking questions (`pending_follow_up_questions`), their affected vaccine tags, and inline **No / Yes** toggles that re-evaluate immediately in place (`answerFollowUp`) without returning to triage.
-- **Verdict cards:** Responsive two-column masonry layout displaying granular 5-state badges (**Up to date**, **Not indicated**, **Booster due**, **Catch-up needed**, **Information missing**), localized **Next due** chip, compact clickable reference links (zero raw URLs in prose), pharmacy permission panel, 3-state OKP 2027 coverage badge (**Covered without Rx · OKP 2027**, **Not covered · OKP 2027**, **Coverage to confirm · OKP 2027**), expandable **Show calculation** trace, and localized **Official sources** with distinct **Cantonal Vaccine Rule** / **Cantonal General Conditions** cards and expandable de-columnized PDF excerpts.
+- **Verdict cards:** Responsive two-column masonry layout showing granular 5-state badges (**Up to date**, **Not indicated**, **Booster due**, **Catch-up needed**, **Information missing**), localized **Next due** chip, compact clickable reference links (zero raw URLs in prose), pharmacy permission panel, 3-state OKP 2027 coverage badge (**Covered without Rx · OKP 2027**, **Not covered · OKP 2027**, **Coverage to confirm · OKP 2027**), expandable **Show calculation** trace, and localized **Official sources** with distinct **Cantonal Vaccine Rule** / **Cantonal General Conditions** cards and expandable de-columnized PDF excerpts.
 - **Printable Patient Mode (`Show to patient`):**
-  - Priority-ordered, height-balanced two-column `MasonryGrid` (**action needed → clarify → up to date / upcoming → not needed now**) so cards adapt naturally to their content with zero mid-grid vertical gaps.
+  - Priority-ordered, height-balanced two-column `MasonryGrid` (**action needed → clarify → up to date / upcoming → not needed now**) so every card adapts to its own content with zero mid-grid vertical gaps.
   - Plain-language patient explanations, explicit **Self-pay** labels for non-OKP vaccines, print-safe icons, and client-side RFC 5545 `.ics` calendar reminders (14-day advance alert, zero PII) for single or combined scheduled future doses.
-  - Cohesive printable **Planning vaccines together** co-administration table (`CoadministrationTable.tsx`) with semantic status pills and cited BAG / RSV Bulletin sources.
+  - Cohesive printable **Planning vaccines together** co-administration table ([CoadministrationTable.tsx](src/components/CoadministrationTable.tsx)) with semantic status pills and cited BAG / RSV Bulletin sources.
   - Automatic localized PDF filenames (`VaccTracker_Impfuebersicht_<CANTON>_<DATE>`, `VaccTracker_Resume_vaccinal_<CANTON>_<DATE>`, `VaccTracker_Summary_<CANTON>_<DATE>`, `VaccTracker_Riepilogo_vaccinale_<CANTON>_<DATE>`) synced to the single header language switch.
 
 ---
 
 ## Responsive Design (Mobile, Tablet & Desktop)
 
-VaccTracker adapts cleanly from `360px` phones to tablets and widescreen pharmacy monitors while preserving semantic accessibility and print layouts:
+VaccTracker adapts across phones, tablets, widescreen monitors, and A4 print while keeping semantic accessibility intact:
 
 | Viewport / Device | Layout & Adaptive Behavior |
 | --- | --- |
-| **Mobile (`< 768px`)** | Single-column stacked workspace (`p-3`), viewport-capped booklet viewer (`44vh`, `240–360px`), compact header with accessible icon-only **New session** trigger, single-column patient fields, container-responsive (`@container`, `< 740px`) vaccination cards with inline sort chips and full-width **Confirm all / Next** bar, vertically stacked triage question + `TriState` controls, full-width inline follow-up **No / Yes** toggles, 1-column verdict & patient cards, full-width `.ics` buttons, and stacked-card co-administration rows (`max-md:sr-only` table header). |
+| **Mobile (`< 768px`)** | Single-column stacked workspace (`p-3`), viewport-capped booklet viewer (`44vh`, `240–360px`), compact header with accessible icon-only **New session** button, single-column patient fields, container-responsive (`@container`, `< 740px`) vaccination cards with inline sort chips and full-width **Confirm all / Next** bar, vertically stacked triage question + `TriState` controls, full-width inline follow-up **No / Yes** toggles, 1-column verdict & patient cards, full-width `.ics` buttons, and stacked-card co-administration rows (`max-md:sr-only` header). |
 | **Tablet Portrait (`768px–1023px`)** | Stacked workspace giving full width to both booklet (`400–460px` height) and review/results panels: 3-column patient fields, full 7-column vaccinations table (`@[740px]:table`), 2-column triage questions, 2-column verdict & patient masonry cards, and full 3-column co-administration table. |
-| **Tablet Landscape (`1024px–1279px`)** | Sticky side-by-side split pane (`5fr / 7fr`). Because the right pane is ~`570–720px` wide, `@container` automatically renders vaccinations as zero-scroll responsive cards, triage stays single-column (`lg:grid-cols-1`), and verdict cards stay single-column (`max-width: 1023px` / `min-width: 1280px`) to prevent cramped text. |
+| **Tablet Landscape (`1024px–1279px`)** | Sticky side-by-side split pane (`5fr / 7fr`). Because the right pane is ~`570–720px` wide, `@container` automatically renders vaccinations as zero-scroll cards, triage stays single-column (`lg:grid-cols-1`), and verdict cards stay single-column (`max-width: 1023px` / `min-width: 1280px`) to prevent cramped text. |
 | **Desktop (`>= 1280px`)** | Full sticky side-by-side split pane with the 7-column vaccinations table (`>= 740px` container), 2-column triage groups (`xl:grid-cols-2`), and 2-column masonry verdict and patient cards. |
-| **A4 Print (`@media print`)** | Hides `.no-print` chrome and `.ics` download buttons, forces exact color rendering (`print-color-adjust: exact`), keeps balanced 2-column patient cards (`break-inside-avoid`), and prints the full 3-column co-administration table (`print:table`, `print:table-header-group`). |
+| **A4 Print (`@media print`)** | Hides `.no-print` chrome and `.ics` buttons, enforces exact color rendering (`print-color-adjust: exact`), keeps balanced 2-column patient cards (`break-inside-avoid`), and prints the full 3-column co-administration table (`print:table`, `print:table-header-group`). |
 
-Global CSS uses `overflow-x: clip` (preserving `position: sticky`), `touch-action: manipulation` on interactive controls, `viewport-fit=cover`, and viewport-clamped dialogs/popovers (`calc(100vw - 2rem)`).
+Global CSS uses `overflow-x: clip` (preserving `position: sticky`), `touch-action: manipulation`, `viewport-fit=cover`, and viewport-clamped dialogs/popovers (`calc(100vw - 2rem)`).
 
 ---
 
@@ -215,10 +241,10 @@ Global CSS uses `overflow-x: clip` (preserving `position: sticky`), `touch-actio
 
 ### Antigen normalization and confirmation safety
 
-Vaccination labels are normalized without modifying the original `vaccine_raw` transcription. Antigen codes remain strictly distinct:
+Vaccination labels normalize without mutating the original `vaccine_raw` transcription. Antigen codes stay strictly distinct:
 
 - `d` = diphtheria · `T` = tetanus · `pa` = pertussis · `IPV` = inactivated poliovirus (`POLIO` in `vision_ocr` converts to `IPV` at `src/server/booklet-session.ts`; `T` is never treated as polio).
-- Formulations stay separate: `dT` (`d`, `T`), `dTpa` (`d`, `T`, `pa`), `dT-IPV` (`d`, `T`, `IPV`), `dTpa-IPV` (`d`, `T`, `pa`, `IPV`). Compound Swiss stickers (`Boostrix® dTpa`, `Revaxis® dT-IPV`, `Efluelda® Grippe Hochdosis`, `Shingrix® Zona (Herpès zoster)`, `Pneumovax® 23 Pneumokokken PPV23`) normalize directly without implicit `IPV` addition.
+- Formulations remain separate: `dT` (`d`, `T`), `dTpa` (`d`, `T`, `pa`), `dT-IPV` (`d`, `T`, `IPV`), `dTpa-IPV` (`d`, `T`, `pa`, `IPV`). Compound Swiss stickers (`Boostrix® dTpa`, `Revaxis® dT-IPV`, `Efluelda® Grippe Hochdosis`, `Shingrix® Zona (Herpès zoster)`, `Pneumovax® 23 Pneumokokken PPV23`) normalize directly without implicit `IPV` addition.
 - `MenC` / `Menjugate` / `NeisVac-C` / `Meningitec` map strictly to `MEN_C` (never `MEN_ACWY`).
 - Uncertain labels containing `?`, `…`, or `[illegible]` fail closed and block confirmation.
 
@@ -241,7 +267,7 @@ Updating or clearing the patient's birth date re-infers all unconfirmed inferred
 - **Pre-LLM determinism:** All statuses (`ok`, `action_needed`, `unknown`), decision codes (`due_now`, `scheduled_future`, `completed_no_booster`, `not_indicated`, `unknown_missing_data`), next-due dates, calculation traces, cantonal permissions, OKP flags, and citations are computed before any LLM call. Incomplete primary catch-up series map to `due_now` (never `completed_no_booster`).
 - **Mandatory medical referral:** Pregnancy (`is_pregnant === true`), immunodeficiency, and age below the cantonal/federal minimum force `pharmacy_permission.status = "doctor_needed"` even with a prescription.
 - **Vaccine-specific excipient screening ([excipients.ts](src/lib/excipients.ts)):** Confirmed Allergies/Remarks matching Swiss SmPC excipient classes (egg protein, PEG/polysorbate, aminoglycosides/polymyxin, formaldehyde, latex, aluminium) route only the affected vaccine(s) to medical verification while unaffected vaccines evaluate normally.
-- **Schedule precision:** Supports classic and accelerated `3+1` and post-2019 `2+1` DTP primary schedules, interval-invariant evaluation of confirmed superseded historical `year_only`/`month_year` DTP doses (accepted only when earliest `YYYY-01-01` and latest `YYYY-12-31` bounds yield identical verdicts), `PCV20`/`PCV21` (`>= 18` vs `< 18` doctor referral), and `Bexsero`/`Trumenba` MenB schedules (rejecting mixed products).
+- **Schedule precision:** Validates classic and accelerated `3+1` and post-2019 `2+1` DTP primary schedules, interval-invariant evaluation of confirmed superseded historical `year_only`/`month_year` DTP doses (accepted only when earliest `YYYY-01-01` and latest `YYYY-12-31` bounds yield identical verdicts), `PCV20`/`PCV21` (`>= 18` vs `< 18` doctor referral), and `Bexsero`/`Trumenba` MenB schedules (rejecting mixed products).
 - **Fail-closed uncertainty:** Missing dates, uncertain readings, unverified/uncertain clinical notes (`?`, `reaction`, `anaphylaxis`, `(recopié)`, `lt. Pat.`), missing/unreviewed rules, and unanswered triage questions return `unknown_missing_data` with localized “Ich weiß es nicht.” / “Je ne sais pas.” / “I don't know.” / “Non lo so.” copy and verification links. Negative patient notes (`Keine bekannt`, `Aucune`, `RAS`, `None`, `Nessuna`), confirmed non-uncertain notes (`"Penicillin"`), confirmed `OTHER` rows, and administrative sequence annotations (`1re dose`, `1/2`, `Auffrischung`) do not trigger false unknowns.
 - **Optional ChatGPT wording assistance:** Uses the [OpenAI Responses API with Structured Outputs](https://developers.openai.com/api/docs/structured-outputs) (`store: false`, no tools, no retries, 20-second deadline). Configure `OPENAI_API_KEY` and `OPENAI_EVALUATION_MODEL` in `.env.local` (see `.env.example`).
 
@@ -258,7 +284,7 @@ npm run dev
 
 Open [http://localhost:3000](http://localhost:3000). Manual entry, prepared sample booklets, and deterministic evaluation work immediately without configuring an OCR provider.
 
-### Vision OCR configuration (`.env.local`)
+### Vision OCR & optional editorial configuration (`.env.local`)
 
 ```dotenv
 NEXT_PUBLIC_DEMO_MODE=false
@@ -289,7 +315,7 @@ In a second terminal, run `node test-api.mjs` (or `LANGUAGE=fr node test-api.mjs
 
 | Endpoint | Contract |
 | --- | --- |
-| `POST /api/v1/extract` | Multipart `images` (1–6), `pharmacy_canton` (optional), `app_language`, `fictional_data_confirmed=true`. Returns `VaccineSessionPayload` with dimensions, normalized readings, review flags, and bounding-box regions. (25s provider deadline / 27s API deadline.) |
+| `POST /api/v1/extract` | Multipart `images` (1–6), `pharmacy_canton` (optional), `app_language`, `fictional_data_confirmed=true`. Returns `VaccineSessionPayload` with dimensions, normalized readings, review flags, and bounding-box regions (25s provider / 27s API deadline). |
 | `POST /api/v1/evaluate` | Validated `VaccineSessionPayload` (with optional `has_ignored_entries`, `extraction_warnings`, `extraction_warning_codes`). Returns strict `AnalysisResponse` (`language`, `patient_summary`, `vaccines`) validated by `analysisResponseSchema`. |
 | `GET /api/v1/health` | Returns frozen data date, `ocr_configured`, `evaluation_engine: "deterministic"`, and `editorial_configured`. |
 | `POST /api/validate`, `POST /api/complete` | Retired; return HTTP `410` directing callers to `/api/v1/*`. |
@@ -301,43 +327,66 @@ Both `/api/v1/extract` and `/api/v1/evaluate` emit `Cache-Control: no-store` and
 ## Testing & Benchmark Testbench
 
 ```bash
-npm test              # Vitest unit, API, rule, UI flow, co-administration & responsive suite
-npm run typecheck     # Strict TypeScript check (tsc --noEmit)
-npm run lint          # ESLint zero-warning check
+npm test               # Vitest unit, API, rule, UI flow, co-administration & responsive suite
+npm run typecheck      # Strict TypeScript check (tsc --noEmit)
+npm run lint           # ESLint zero-warning check
 npm run evidence:check # Verify checked-in PDF corpus matches GSK_Data_Pack sources
-npm run benchmark     # Offline 5-pillar deterministic benchmark
-npm run build         # Production webpack build
+npm run benchmark      # Offline 5-pillar deterministic benchmark
+npm run build          # Production webpack build
 ```
 
-### Automated test coverage highlights (17 test files, 200 tests)
+### Verified Offline Benchmark Snapshot ([docs/benchmark-report.md](docs/benchmark-report.md))
 
-- **API & OCR (`api.test.ts`, `visionEngine.test.ts`, `client-api.test.ts`):** Controlled vision responses, SHA-256 original-JPEG guard, 2-digit birth-date inference, multi-page header merging, future `month_year` rejection, HTTP `422` review enforcement, request cancellation, and `Server-Timing` headers.
-- **Clinical, cantonal & safety rules (`rules.test.ts`, `analysis.test.ts`, `evaluation.test.ts`, `analyse-contract.test.ts`, `evidence-pack.test.ts`, `sources.test.ts`, `gpt-evaluation.test.ts`):** All 26 cantons, B1–B5 real-vs-mock parity, historic `3+1` / `2+1` DTP schedules, superseded partial doses, `PCV20`/`PCV21`, `MEN_C`/`Trumenba`, excipient contraindications, incomplete catch-up `due_now` mapping, 4-language parity, localized Official Sources & de-columnized excerpts, RFC 5545 `.ics` export, and Responses API editorial immutability.
-- **UI, clinical UX & responsiveness (`app.test.tsx`, `analysis-flow.test.tsx`, `insurance-display.test.tsx`, `coadministration.test.tsx`, `i18n.test.ts`, `responsive.test.tsx`, `benchmark.test.ts`):** Bidirectional booklet highlight/zoom (including clipped hover reset), contextual triage filtering & ordering, inline `VerdictDashboard` follow-up resolution, 3-state OKP coverage badges, balanced `MasonryGrid` Patient Mode, printable `CoadministrationTable`, localized PDF titles, and mobile/tablet/desktop viewport adaptation (`375px` / `768px` / `1024px` / `1440px`). All automated tests run offline with zero real OpenAI calls.
+| Benchmark Pillar | Verified Result |
+| --- | --- |
+| Deterministic evaluation latency (5 runs × 5 booklets, full evidence verification) | **40.82 ms** median (`p50`) · **51.04 ms** `p95` · **100%** ≤ 30s SLA |
+| Cantonal permission matrix (26 cantons × 8 vaccines) | **208 / 208 (100%)** |
+| Real-vs-mock booklet parity (B1–B5 × 8 vaccines) | **40 / 40 (100%)** |
+| High-risk clinical & legal safety edge cases | **14 / 14 (100%)** |
+| Strict schema validity & SHA-256-backed source passages (B1–B5 × 4 languages) | **160 / 160 (100%)** |
+| Cross-language decision parity (`DE = FR = EN = IT`) | **120 / 120 (100%)** |
+| Brand-name leaks / raw URL leaks in clinical & patient prose | **0 / 0** |
+| Counter workflow efficiency (`Confirm all` + `All No` vs manual) | **4.4 vs 13.8 clicks (68.1% fewer clicks)** |
 
-### 5-pillar benchmark testbench
-
-Run the built-in testbench ([benchmark.ts](src/server/benchmark.ts) + [benchmark.mjs](scripts/benchmark.mjs)) to generate reproducible presentation metrics:
+Export fresh benchmark reports anytime (see also historical live OCR run in [docs/live-benchmark.md](docs/live-benchmark.md)):
 
 ```bash
-# Offline 5-pillar benchmark (p50/p95/max latency, 208 cantonal cells, 40 booklet verdicts,
-# 14 safety edge cases, postcode/vaccine/date probes, brand/URL/4-language/SHA-256 audit, workflow clicks)
-npm run benchmark
-
-# Export reports to disk
-node scripts/benchmark.mjs --md --out benchmark-report.md
-node scripts/benchmark.mjs --json --out benchmark-report.json
-
-# Live HTTP + Vision OCR benchmark (against a running server with OCR configured)
+node scripts/benchmark.mjs --md --out docs/benchmark-report.md
+node scripts/benchmark.mjs --json --out docs/benchmark-report.json
 npm run benchmark:live
 node scripts/benchmark.mjs --live --base http://127.0.0.1:3000 --lang fr --runs 10
 ```
+
+### Automated test suite (17 files, 200 tests — zero real OpenAI calls)
+
+- **API & OCR (`api.test.ts`, `visionEngine.test.ts`, `client-api.test.ts`):** Controlled vision responses, SHA-256 original-JPEG guard, 2-digit birth-date inference, multi-page header merging, future `month_year` rejection, HTTP `422` review enforcement, request cancellation, and `Server-Timing`.
+- **Clinical, cantonal & safety rules (`rules.test.ts`, `analysis.test.ts`, `evaluation.test.ts`, `analyse-contract.test.ts`, `evidence-pack.test.ts`, `sources.test.ts`, `gpt-evaluation.test.ts`):** All 26 cantons, B1–B5 real-vs-mock parity, `3+1`/`2+1` DTP schedules, superseded partial doses, `PCV20`/`PCV21`, `MEN_C`/`Trumenba`, excipient contraindications, incomplete catch-up `due_now` mapping, 4-language parity, localized Official Sources & de-columnized excerpts, RFC 5545 `.ics` export, and Responses API editorial immutability.
+- **UI, clinical UX & responsiveness (`app.test.tsx`, `analysis-flow.test.tsx`, `insurance-display.test.tsx`, `coadministration.test.tsx`, `i18n.test.ts`, `responsive.test.tsx`, `benchmark.test.ts`):** Bidirectional booklet highlight/zoom (including clipped hover reset), contextual triage filtering & ordering, inline `VerdictDashboard` follow-up resolution, 3-state OKP coverage badges, balanced `MasonryGrid` Patient Mode, printable `CoadministrationTable`, localized PDF titles, and mobile/tablet/desktop adaptation (`375px` / `768px` / `1024px` / `1440px`).
 
 ---
 
 ## Codebase Architecture Map
 
-Single-point reference for developers and AI coding agents:
+```text
+.
+├── app/                   # Next.js App Router pages, layout, global CSS, and /api/v1/* routes
+├── consultation.ts        # Top-level evaluation orchestrator (computeAnalysis + optional wording)
+├── docs/                  # README banner, demo walkthrough video (vacctracker-demo.mp4) & benchmark reports
+├── GSK_Data_Pack/         # Frozen 2026-12-02 Swiss official documents, cantonal table & booklets
+├── public/booklets/       # Fictional sample booklet spreads served for sample mode
+├── scripts/               # Evidence corpus verifier/generator & 5-pillar benchmark CLI
+├── src/
+│   ├── components/        # React UI workspace, masonry grid, co-administration table & Radix UI
+│   ├── data/              # Checked-in cantonal JSON & verified PDF text corpus
+│   ├── lib/               # Shared pure domain logic (rules, dates, postcodes, i18n, ICS, sources)
+│   ├── mocks/             # Prepared sample sessions & legacy parity fixtures
+│   ├── server/            # Deterministic rules engine, evidence loader, OCR wiring & benchmark
+│   ├── state/             # In-memory React session store (useSessionStore.tsx)
+│   ├── test/              # 17 Vitest suites (200 automated tests)
+│   └── types/             # Request contract (contract.ts) & strict API response (analysis.ts)
+├── test-api.mjs           # Production HTTP smoke test uploading B1–B5
+└── vision_ocr/            # Vision OCR HTTP client, schemas, normalizer & SHA-256 JPEG guard
+```
 
 | Path | Role |
 | --- | --- |
@@ -352,11 +401,11 @@ Single-point reference for developers and AI coding agents:
 | `src/lib/vaccineMap.ts`, `vision_ocr/normalizer.ts` | Brand/generic Swiss vaccine normalization, canonical antigen mapping, and valid antigen-picker options. |
 | `src/lib/clinicalNotes.ts`, `src/lib/excipients.ts` | Uncertain/negative note patterns, `OTHER` non-evaluated vaccine rules, and vaccine-specific Swiss SmPC excipient screening. |
 | `src/lib/review.ts` | Review validation, `confirmAllEntries`, `toWirePayload` sanitization, inferred `HistoryStatus`, and localized booklet gap details (`getHistoryStatusDetails`). |
-| `src/lib/analysis-core.ts`, `src/lib/analysis-copy.ts` | Shared deterministic `AnalysisResponse` assembler, granular 5-state status resolver (`resolveGranularStatus`), `next_due_label` formatting, and plain-language patient explanations. |
+| `src/lib/analysis-core.ts`, `src/lib/analysis-copy.ts` | Shared deterministic `AnalysisResponse` assembler, shared `ANALYSIS_STATUS_PRIORITY`, granular 5-state status resolver (`resolveGranularStatus`), `next_due_label` formatting, and plain-language patient explanations. |
 | `src/lib/coadministration.ts`, `src/components/CoadministrationTable.tsx` | Pairwise non-live vaccine co-administration guidance (BAG `D01 §5a p.43`, RSV Bulletin `D05 p.7`) and responsive printable table. |
 | `src/lib/calendarReminder.ts` | Client-side RFC 5545 `.ics` generator (UTF-8 75-octet folding, all-day `DTEND` rollover, 14-day `VALARM`, zero PII). |
 | `src/lib/sourceLinks.ts`, `src/lib/sourceDisplay.ts`, `src/lib/cantonalTextL10n.ts` | Compact localized source links, structured cantonal rule formatting, 4-language localization, and two-column PDF excerpt de-columnizer. |
-| `src/lib/i18n.ts` | Complete `DE` / `FR` / `EN` / `IT` UI dictionaries (`DICTS`), `VACCINE_NAMES`, `STATUS_LABELS`, and `fmt` interpolation. |
+| `src/lib/i18n.ts` | Complete `DE` / `FR` / `EN` / `IT` UI dictionaries (`DICTS`), `VACCINE_NAMES`, `STATUS_LABELS`, `colonFor`, and `fmt` interpolation. |
 | `src/server/rules.ts`, `src/server/rules-clinical.ts`, `src/server/rules-copy.ts` | Deterministic Swiss vaccination plan (2026), KLV Art. 12a (2027), cantonal permission engine, and ordered `pending_follow_up_questions`. |
 | `src/server/evidence-pack.ts`, `src/server/rules-manifest.ts`, `src/server/sources.ts` | Runtime workbook loader, SHA-256 PDF provenance verifier, and pinned approved source hashes. |
 | `src/server/booklet-session.ts`, `vision_ocr/` | Vision OCR HTTP client, prompt/schema, multi-page header merging, per-cell `field_regions`, and cover bounding-box normalization. |
@@ -370,13 +419,14 @@ Single-point reference for developers and AI coding agents:
 
 - **[What you build](CASE_swiss_pharmacy_vaccination_challenge.md#what-you-build-all-three-parts-are-mandatory-for-every-team):** Counter assistant with contextual triage and inline follow-ups, printable Patient Mode with `.ics` reminders and co-administration planning, and interactive booklet OCR with pharmacist review.
 - **[Must-have requirements](CASE_swiss_pharmacy_vaccination_challenge.md#must-have-requirements):** Deterministic assessment across all 6 core vaccines (+ meningococcal & RSV), explicit “I don't know” abstention with exact source locators, transparent dose-calculation traces, strict neutrality, zero data storage, and full `DE` / `FR` / `EN` / `IT` parity.
-- **[Speed & live pitch](CASE_swiss_pharmacy_vaccination_challenge.md#pitch):** Deterministic evaluation runs in sub-millisecond median latency; `/api/v1/*` exposes `Server-Timing` across upload preprocessing, OCR, and evaluation for live 30-second counter verification.
+- **[Speed & live pitch](CASE_swiss_pharmacy_vaccination_challenge.md#pitch):** Deterministic evaluation runs in ~41 ms median latency (100% under the 30-second target); `/api/v1/*` exposes `Server-Timing` across upload preprocessing, OCR, and evaluation for live counter verification.
 
 ---
 
 ## Maintaining the Frozen Sources
 
-The verified PDF text corpus (`src/data/gsk_pdf_pages.json`) is checked in, so production builds do not require Poppler. At runtime, the server reads `02_Cantonal_table.xlsx` and `04_Sources_metadata.xlsx` and verifies hashes against `01_Official_documents`. Images and slide decks are never used as clinical rule sources.
+> [!TIP]
+> Production builds do **not** require Poppler (`pdftotext`) because the verified PDF text corpus (`src/data/gsk_pdf_pages.json`) is checked in. Runtime reads `02_Cantonal_table.xlsx` and `04_Sources_metadata.xlsx` and verifies hashes against `01_Official_documents`.
 
 ```bash
 npm run evidence:check

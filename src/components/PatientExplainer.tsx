@@ -19,8 +19,9 @@ import { Button } from "@/components/ui/button";
 import { CoadministrationTable } from "@/components/CoadministrationTable";
 import { MasonryGrid } from "@/components/MasonryGrid";
 import { useSession } from "@/state/useSessionStore";
-import { DICTS } from "@/lib/i18n";
+import { DICTS, colonFor } from "@/lib/i18n";
 import {
+  ANALYSIS_STATUS_PRIORITY,
   analysisStatusLabel,
   granularStatusLabel,
   isExplicitlySelfPay,
@@ -36,22 +37,12 @@ import {
 } from "@/lib/calendarReminder";
 import { formatSwissDate } from "@/lib/dates";
 import { compactSourceText, formatSourceReference } from "@/lib/sourceLinks";
-import type { AnalysisStatus, AnalysisVaccine } from "@/types/analysis";
+import type { AnalysisVaccine } from "@/types/analysis";
 import type { Lang } from "@/types/contract";
 import { cn } from "@/lib/utils";
 
-const STATUS_PRIORITY: Record<AnalysisStatus, number> = {
-  action_needed: 0,
-  booster_due: 0,
-  catch_up_needed: 0,
-  unknown: 1,
-  info_missing: 1,
-  ok: 2,
-  up_to_date: 2,
-};
-
 function patientCardPriority(vaccine: AnalysisVaccine): number {
-  const base = STATUS_PRIORITY[vaccine.status];
+  const base = ANALYSIS_STATUS_PRIORITY[vaccine.status];
   if (base === 2 && vaccine.decision.code === "not_indicated") return 3;
   return base;
 }
@@ -73,10 +64,6 @@ function estimatePatientCardHeight(vaccine: AnalysisVaccine, lang: Lang): number
     (hasReminder ? 48 : 0) +
     (hasSource ? 40 : 0)
   );
-}
-
-function colon(lang: Lang): string {
-  return lang === "fr" ? "\u202f:" : ":";
 }
 
 /** Build a clean, localized PDF/print document title (e.g. `VaccTracker_Summary_BE_2026-12-05`). */
@@ -215,7 +202,7 @@ function PatientVaccineCard({
       <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
         <span className="font-medium text-muted-foreground">
           {pt.nextDue}
-          {colon(lang)}
+          {colonFor(lang)}
         </span>
         <span className={nextDuePill}>{vaccine.decision.next_due_label}</span>
       </div>
@@ -280,7 +267,7 @@ function PatientVaccineCard({
         <div className="mt-3 flex items-center gap-1.5 border-t border-border/60 pt-2.5 text-[11px] text-muted-foreground">
           <span className="shrink-0 font-medium">
             {pt.openSource}
-            {colon(lang)}
+            {colonFor(lang)}
           </span>
           {sourceRef.url ? (
             <a
@@ -328,9 +315,9 @@ export function PatientExplainer() {
   const sortedVaccines = [...evaluation.vaccines].sort(
     (a, b) => patientCardPriority(a) - patientCardPriority(b),
   );
-  const actionCount = sortedVaccines.filter((v) => STATUS_PRIORITY[v.status] === 0).length;
-  const clarifyCount = sortedVaccines.filter((v) => STATUS_PRIORITY[v.status] === 1).length;
-  const okCount = sortedVaccines.filter((v) => STATUS_PRIORITY[v.status] === 2).length;
+  const actionCount = sortedVaccines.filter((v) => ANALYSIS_STATUS_PRIORITY[v.status] === 0).length;
+  const clarifyCount = sortedVaccines.filter((v) => ANALYSIS_STATUS_PRIORITY[v.status] === 1).length;
+  const okCount = sortedVaccines.filter((v) => ANALYSIS_STATUS_PRIORITY[v.status] === 2).length;
 
   const reminderItems = scheduledReminderItems(sortedVaccines, patient.canton);
 
@@ -396,7 +383,7 @@ export function PatientExplainer() {
             {patient.age !== null && (
               <span className="rounded-full border bg-card px-2.5 py-1">
                 {pt.age}
-                {colon(lang)} <span className="font-mono font-semibold">{patient.age}</span>{" "}
+                {colonFor(lang)} <span className="font-mono font-semibold">{patient.age}</span>{" "}
                 {pt.years}
               </span>
             )}

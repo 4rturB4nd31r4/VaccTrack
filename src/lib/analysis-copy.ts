@@ -49,6 +49,17 @@ export function analysisText(lang: Lang, key: keyof typeof copy): string {
 export const analysisStatusLabel = (lang: Lang, status: AnalysisStatus) => analysisText(lang, status);
 export const analysisPermissionLabel = (lang: Lang, status: AnalysisPermission) => analysisText(lang, status);
 
+/** Shared display priority ordering: action needed (0) -> information missing (1) -> up to date / not indicated (2). */
+export const ANALYSIS_STATUS_PRIORITY: Record<AnalysisStatus, number> = {
+  action_needed: 0,
+  booster_due: 0,
+  catch_up_needed: 0,
+  unknown: 1,
+  info_missing: 1,
+  ok: 2,
+  up_to_date: 2,
+};
+
 export type GranularStatus =
   | "up_to_date"
   | "not_indicated"

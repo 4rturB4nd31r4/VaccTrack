@@ -1,16 +1,16 @@
 # VaccTracker Benchmark Report
 
-- **Generated:** 2026-12-05T22:45:37.505Z
+- **Generated:** 2026-12-06T03:14:31.107Z
 - **Reference date:** 2026-12-05 · **Data freeze:** 2026-12-02
 - **Overall status:** PASS (100% deterministic & guardrail compliance)
 
-## 1. Deterministic Engine Latency (10 runs × 5 booklets)
+## 1. Deterministic Engine Latency (5 runs × 5 booklets)
 
 | Metric | Value |
 | --- | --- |
-| Median (p50) | 37.32 ms |
-| 95th percentile (p95) | 44.44 ms |
-| Max | 47.46 ms |
+| Median (p50) | 40.82 ms |
+| 95th percentile (p95) | 51.04 ms |
+| Max | 51.81 ms |
 | ≤ 30s SLA target compliance | 100% |
 | ≤ 60s hard limit compliance | 100% |
 
