@@ -10,7 +10,7 @@
   <a href="https://youtu.be/BbMSUehDp08">
     <img alt="Watch 5:04 Demo" src="https://img.shields.io/badge/▶_Watch_Demo-5%3A04_YouTube-ea580c?style=for-the-badge&logo=youtube&logoColor=white" />
   </a>
-  <img alt="Tests" src="https://img.shields.io/badge/Tests-200_passing_(17_suites)-16a34a?style=for-the-badge" />
+  <img alt="Tests" src="https://img.shields.io/badge/Tests-208_passing_(18_suites)-16a34a?style=for-the-badge" />
   <img alt="Cantons" src="https://img.shields.io/badge/Swiss_Cantons-26_(208_rules)-0f172a?style=for-the-badge" />
   <img alt="Languages" src="https://img.shields.io/badge/Languages-DE_·_FR_·_EN_·_IT-2563eb?style=for-the-badge" />
   <img alt="Privacy" src="https://img.shields.io/badge/Storage-Zero_Persistence-475569?style=for-the-badge" />
@@ -169,7 +169,7 @@ Language assistance is skipped in demo mode or when unconfigured. Editing sessio
 | Evidence retrieval | [evidence-pack.ts](src/server/evidence-pack.ts), [rules-manifest.ts](src/server/rules-manifest.ts) | Load cantonal workbook rows (`02_Cantonal_table.xlsx`), resolve `04_Sources_metadata.xlsx`, and verify PDF hashes against pinned approved revisions. |
 | Decision calculation | [analysis.ts](src/server/analysis.ts), [analysis-core.ts](src/lib/analysis-core.ts), [rules.ts](src/server/rules.ts), [rules-clinical.ts](src/server/rules-clinical.ts) | Compute clinical status, dates, cantonal permissions, OKP 2027 coverage, excipient checks, calculation traces, and exact citations. |
 | Optional wording | [gpt-evaluation.ts](src/server/gpt-evaluation.ts) | Select only among approved wording variants for `action_summary`, `calculation.steps`, and `patient_explainer`; never alters clinical or legal decisions. |
-| Presentation | [BookletViewer.tsx](src/components/BookletViewer.tsx), [ExtractionTable.tsx](src/components/ExtractionTable.tsx), [TriagePanel.tsx](src/components/TriagePanel.tsx), [VerdictDashboard.tsx](src/components/VerdictDashboard.tsx), [PatientExplainer.tsx](src/components/PatientExplainer.tsx), [CoadministrationTable.tsx](src/components/CoadministrationTable.tsx) | Provide the interactive booklet review workspace, contextual triage, verdict masonry cards with inline follow-ups, printable Patient Mode, `.ics` reminders, and co-administration table. |
+| Presentation | [BookletViewer.tsx](src/components/BookletViewer.tsx), [CameraCaptureDialog.tsx](src/components/CameraCaptureDialog.tsx), [ExtractionTable.tsx](src/components/ExtractionTable.tsx), [TriagePanel.tsx](src/components/TriagePanel.tsx), [VerdictDashboard.tsx](src/components/VerdictDashboard.tsx), [PatientExplainer.tsx](src/components/PatientExplainer.tsx), [CoadministrationTable.tsx](src/components/CoadministrationTable.tsx) | Provide the interactive booklet review workspace, cross-device live camera capture dialog, contextual triage, verdict masonry cards with inline follow-ups, printable Patient Mode, `.ics` reminders, and co-administration table. |
 
 > [!IMPORTANT]
 > **Strict model authority & failure boundaries**
@@ -182,7 +182,7 @@ Language assistance is skipped in demo mode or when unconfigured. Editing sessio
 
 ### Step 1 — Start & Booklet Import
 
-- **Live OCR upload or camera capture:** Confirm the fictional-data checkbox and upload 1–6 pages (`JPEG`/`PNG` for local OCR; original 12 fictional `JPEG` files verified by SHA-256 for OpenAI).
+- **Live OCR upload or cross-device camera capture:** Upload 1–6 `JPEG`/`PNG` booklet pages directly, or click **Take photo** on any device with a functional camera (desktop webcam, external USB document camera, tablet, or phone) to open the in-app live viewfinder (`CameraCaptureDialog.tsx` + `camera.ts`) with camera switching, multi-page capture, instant preview/retake, and automatic mobile capture fallback over non-HTTPS connections. Additional pages can also be photographed mid-session from the booklet viewer strip.
 - **Prepared samples:** Use **Read a sample booklet** (`B1`–`B5`) to load prepared fictional extraction sessions and evaluate them through the real deterministic `POST /api/v1/evaluate` endpoint.
 - **Manual entry:** Click **Enter manually**—leaving the table empty evaluates as **No booklet (unknown history)** (`unknown_no_booklet`), while adding doses via **+ Add dose** evaluates as **Entered manually** (`manual_entry`).
 
@@ -301,8 +301,8 @@ OPENAI_API_KEY=
 OPENAI_EVALUATION_MODEL=
 ```
 
-- **OpenAI Vision:** The server verifies every uploaded file against the SHA-256 hashes of the 12 original fictional JPEGs in `GSK_Data_Pack/03_Vaccination_booklets` before sending a batch (`store: false`). Use externally only when authorized by the pack owner.
-- **Local Vision OCR:** Set `VISION_OCR_API_URL=http://127.0.0.1:8080/v1/chat/completions` and leave `VISION_OCR_API_KEY` blank if unauthenticated. Local OCR accepts both `JPEG` and `PNG` photos of fictional pages with explicit confirmation.
+- **OpenAI Vision:** Sends validated `JPEG` or `PNG` booklet images (file uploads or live camera photos) directly to OpenAI Chat Completions with `store: false` and strict JSON-schema transcription.
+- **Local Vision OCR:** Set `VISION_OCR_API_URL=http://127.0.0.1:8080/v1/chat/completions` and leave `VISION_OCR_API_KEY` blank if unauthenticated. Local OCR accepts both `JPEG` and `PNG` pages.
 - **Demo mode:** Set `NEXT_PUBLIC_DEMO_MODE=true` to use the five prepared fictional sessions while still running the same deterministic server rule engine (no external LLM calls).
 
 ### Production smoke test
@@ -319,7 +319,7 @@ In a second terminal, run `node test-api.mjs` (or `LANGUAGE=fr node test-api.mjs
 
 | Endpoint | Contract |
 | --- | --- |
-| `POST /api/v1/extract` | Multipart `images` (1–6), `pharmacy_canton` (optional), `app_language`, `fictional_data_confirmed=true`. Returns `VaccineSessionPayload` with dimensions, normalized readings, review flags, and bounding-box regions (25s provider / 27s API deadline). |
+| `POST /api/v1/extract` | Multipart `images` (1–6), `pharmacy_canton` (optional), `app_language`. Returns `VaccineSessionPayload` with dimensions, normalized readings, review flags, and bounding-box regions (25s provider / 27s API deadline). |
 | `POST /api/v1/evaluate` | Validated `VaccineSessionPayload` (with optional `has_ignored_entries`, `extraction_warnings`, `extraction_warning_codes`). Returns strict `AnalysisResponse` (`language`, `patient_summary`, `vaccines`) validated by `analysisResponseSchema`. |
 | `GET /api/v1/health` | Returns frozen data date, `ocr_configured`, `evaluation_engine: "deterministic"`, and `editorial_configured`. |
 | `POST /api/validate`, `POST /api/complete` | Retired; return HTTP `410` directing callers to `/api/v1/*`. |
@@ -361,11 +361,11 @@ npm run benchmark:live
 node scripts/benchmark.mjs --live --base http://127.0.0.1:3000 --lang fr --runs 10
 ```
 
-### Automated test suite (17 files, 200 tests — zero real OpenAI calls)
+### Automated test suite (18 files, 208 tests — zero real OpenAI calls)
 
-- **API & OCR (`api.test.ts`, `visionEngine.test.ts`, `client-api.test.ts`):** Controlled vision responses, SHA-256 original-JPEG guard, 2-digit birth-date inference, multi-page header merging, future `month_year` rejection, HTTP `422` review enforcement, request cancellation, and `Server-Timing`.
+- **API & OCR (`api.test.ts`, `visionEngine.test.ts`, `client-api.test.ts`):** Controlled vision responses, OpenAI/local endpoint & key validation, 2-digit birth-date inference, multi-page header merging, future `month_year` rejection, HTTP `422` review enforcement, request cancellation, and `Server-Timing`.
 - **Clinical, cantonal & safety rules (`rules.test.ts`, `analysis.test.ts`, `evaluation.test.ts`, `analyse-contract.test.ts`, `evidence-pack.test.ts`, `sources.test.ts`, `gpt-evaluation.test.ts`):** All 26 cantons, B1–B5 real-vs-mock parity, `3+1`/`2+1` DTP schedules, superseded partial doses, `PCV20`/`PCV21`, `MEN_C`/`Trumenba`, excipient contraindications, incomplete catch-up `due_now` mapping, 4-language parity, localized Official Sources & de-columnized excerpts, RFC 5545 `.ics` export, and Responses API editorial immutability.
-- **UI, clinical UX & responsiveness (`app.test.tsx`, `analysis-flow.test.tsx`, `insurance-display.test.tsx`, `coadministration.test.tsx`, `i18n.test.ts`, `responsive.test.tsx`, `benchmark.test.ts`):** Bidirectional booklet highlight/zoom (including clipped hover reset), contextual triage filtering & ordering, inline `VerdictDashboard` follow-up resolution, 3-state OKP coverage badges, balanced `MasonryGrid` Patient Mode, printable `CoadministrationTable`, localized PDF titles, and mobile/tablet/desktop adaptation (`375px` / `768px` / `1024px` / `1440px`).
+- **UI, camera capture, clinical UX & responsiveness (`app.test.tsx`, `camera.test.tsx`, `analysis-flow.test.tsx`, `insurance-display.test.tsx`, `coadministration.test.tsx`, `i18n.test.ts`, `responsive.test.tsx`, `benchmark.test.ts`):** Cross-device `getUserMedia` camera capture, multi-page/retake/switch flows, track & blob URL cleanup, mobile native fallback, bidirectional booklet highlight/zoom (including clipped hover reset), contextual triage filtering & ordering, inline `VerdictDashboard` follow-up resolution, 3-state OKP coverage badges, balanced `MasonryGrid` Patient Mode, printable `CoadministrationTable`, localized PDF titles, and mobile/tablet/desktop adaptation (`375px` / `768px` / `1024px` / `1440px`).
 
 ---
 
@@ -386,10 +386,10 @@ node scripts/benchmark.mjs --live --base http://127.0.0.1:3000 --lang fr --runs 
 │   ├── mocks/             # Prepared sample sessions & legacy parity fixtures
 │   ├── server/            # Deterministic rules engine, evidence loader, OCR wiring & benchmark
 │   ├── state/             # In-memory React session store (useSessionStore.tsx)
-│   ├── test/              # 17 Vitest suites (200 automated tests)
+│   ├── test/              # 18 Vitest suites (208 automated tests)
 │   └── types/             # Request contract (contract.ts) & strict API response (analysis.ts)
 ├── test-api.mjs           # Production HTTP smoke test uploading B1–B5
-└── vision_ocr/            # Vision OCR HTTP client, schemas, normalizer & SHA-256 JPEG guard
+└── vision_ocr/            # Vision OCR HTTP client, schemas & vaccine/date normalizer
 ```
 
 | Path | Role |

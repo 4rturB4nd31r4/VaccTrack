@@ -7,6 +7,7 @@ import {
   type ReactZoomPanPinchRef,
 } from "react-zoom-pan-pinch";
 import { BookOpen, Camera, Keyboard, Loader2, Maximize2, Minus, Plus, Upload } from "lucide-react";
+import { CameraCaptureDialog } from "@/components/CameraCaptureDialog";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -17,6 +18,7 @@ import {
 import { useSession } from "@/state/useSessionStore";
 import { CANTON_ANCHOR_ID, emptySession } from "@/lib/session";
 import { BOOKLET_SAMPLES } from "@/lib/bookletSamples";
+import { MAX_BOOKLET_PAGES, canUseNativeCaptureFallback, supportsLiveCamera } from "@/lib/camera";
 import { isRowInvalid, isValidCommaList } from "@/lib/review";
 import { matchesVaccineEntry } from "@/lib/vaccineMap";
 import { vaccineKey } from "@/types/analysis";
@@ -102,12 +104,27 @@ export function BookletStart() {
   const camRef = useRef<HTMLInputElement>(null);
   const [drag, setDrag] = useState(false);
   const [loadingSample, setLoadingSample] = useState(false);
+  const [cameraOpen, setCameraOpen] = useState(false);
   const busy = extractionPending || loadingSample;
   const uploadDisabled = busy || !fictionalDataConfirmed || usingMock;
 
   const onFiles = (list: FileList | null) => {
     if (!list?.length || busy) return;
     void importBooklet(Array.from(list));
+  };
+
+  const onCameraCapture = (files: File[]) => {
+    if (!files.length || uploadDisabled) return;
+    void importBooklet(files);
+  };
+
+  const openCamera = () => {
+    if (uploadDisabled) return;
+    if (!supportsLiveCamera() && canUseNativeCaptureFallback()) {
+      camRef.current?.click();
+      return;
+    }
+    setCameraOpen(true);
   };
 
   const loadSample = async ({ id }: (typeof BOOKLET_SAMPLES)[number]) => {
@@ -158,7 +175,7 @@ export function BookletStart() {
             <Button disabled={uploadDisabled} onClick={() => fileRef.current?.click()}>
               <Upload /> {t.chooseButton}
             </Button>
-            <Button variant="outline" disabled={uploadDisabled} onClick={() => camRef.current?.click()}>
+            <Button variant="outline" disabled={uploadDisabled} onClick={openCamera}>
               <Camera /> {t.camera}
             </Button>
           </>
@@ -210,6 +227,13 @@ export function BookletStart() {
           event.currentTarget.value = "";
         }}
       />
+      <CameraCaptureDialog
+        open={cameraOpen}
+        onOpenChange={setCameraOpen}
+        onCapture={onCameraCapture}
+        onFallbackToFiles={() => fileRef.current?.click()}
+        maxPhotos={MAX_BOOKLET_PAGES}
+      />
     </div>
   );
 }
@@ -240,6 +264,8 @@ export function BookletViewer() {
   } = useSession();
   const ref = useRef<ReactZoomPanPinchRef>(null);
   const addRef = useRef<HTMLInputElement>(null);
+  const camAddRef = useRef<HTMLInputElement>(null);
+  const [cameraOpen, setCameraOpen] = useState(false);
   const pointerDownPos = useRef<{ x: number; y: number } | null>(null);
   const isPointerOverBookletRef = useRef(false);
   const pages = payload.booklet_pages;
@@ -416,9 +442,56 @@ export function BookletViewer() {
   }, [selectedId, selectionSeq, activePage]);
 
   const uploadDisabled = usingMock || isMockSession || !fictionalDataConfirmed || extractionPending || evaluationPending;
+  const remainingPages = Math.max(0, MAX_BOOKLET_PAGES - pages.length);
+  const canAddPages = !uploadDisabled && remainingPages > 0;
   const addPages = (list: FileList | null) => {
-    if (list?.length && !uploadDisabled) void importBooklet(Array.from(list), true);
+    if (list?.length && canAddPages) void importBooklet(Array.from(list), true);
   };
+  const addCameraPages = (files: File[]) => {
+    if (files.length && canAddPages) void importBooklet(files, true);
+  };
+  const openAddCamera = () => {
+    if (!canAddPages) return;
+    if (!supportsLiveCamera() && canUseNativeCaptureFallback()) {
+      camAddRef.current?.click();
+      return;
+    }
+    setCameraOpen(true);
+  };
+
+  const pageInputs = (
+    <>
+      <input
+        ref={addRef}
+        type="file"
+        accept={IMAGE_TYPES}
+        multiple
+        hidden
+        onChange={(event) => {
+          addPages(event.currentTarget.files);
+          event.currentTarget.value = "";
+        }}
+      />
+      <input
+        ref={camAddRef}
+        type="file"
+        accept={IMAGE_TYPES}
+        capture="environment"
+        hidden
+        onChange={(event) => {
+          addPages(event.currentTarget.files);
+          event.currentTarget.value = "";
+        }}
+      />
+      <CameraCaptureDialog
+        open={cameraOpen}
+        onOpenChange={setCameraOpen}
+        onCapture={addCameraPages}
+        onFallbackToFiles={() => addRef.current?.click()}
+        maxPhotos={Math.max(1, remainingPages)}
+      />
+    </>
+  );
 
   if (!page) {
     return (
@@ -430,20 +503,15 @@ export function BookletViewer() {
             <UploadNotice />
           </div>
         )}
-        <Button variant="outline" size="sm" disabled={uploadDisabled} onClick={() => addRef.current?.click()}>
-          <Plus /> {t.addPage}
-        </Button>
-        <input
-          ref={addRef}
-          type="file"
-          accept={IMAGE_TYPES}
-          multiple
-          hidden
-          onChange={(event) => {
-            addPages(event.currentTarget.files);
-            event.currentTarget.value = "";
-          }}
-        />
+        <div className="flex flex-wrap items-center justify-center gap-2">
+          <Button variant="outline" size="sm" disabled={!canAddPages} onClick={() => addRef.current?.click()}>
+            <Plus /> {t.addPage}
+          </Button>
+          <Button variant="outline" size="sm" disabled={!canAddPages} onClick={openAddCamera}>
+            <Camera /> {t.camera}
+          </Button>
+        </div>
+        {pageInputs}
       </div>
     );
   }
@@ -638,23 +706,24 @@ export function BookletViewer() {
         <button
           type="button"
           onClick={() => addRef.current?.click()}
-          disabled={uploadDisabled}
+          disabled={!canAddPages}
           className="grid h-16 w-24 shrink-0 cursor-pointer place-items-center rounded-md border-2 border-dashed text-muted-foreground enabled:hover:border-primary enabled:hover:text-primary disabled:cursor-not-allowed disabled:opacity-45"
           aria-label={t.addPage}
+          title={t.addPage}
         >
           <Plus className="size-5" />
         </button>
-        <input
-          ref={addRef}
-          type="file"
-          accept={IMAGE_TYPES}
-          multiple
-          hidden
-          onChange={(event) => {
-            addPages(event.currentTarget.files);
-            event.currentTarget.value = "";
-          }}
-        />
+        <button
+          type="button"
+          onClick={openAddCamera}
+          disabled={!canAddPages}
+          className="grid h-16 w-24 shrink-0 cursor-pointer place-items-center rounded-md border-2 border-dashed text-muted-foreground enabled:hover:border-primary enabled:hover:text-primary disabled:cursor-not-allowed disabled:opacity-45"
+          aria-label={t.camera}
+          title={t.camera}
+        >
+          <Camera className="size-5" />
+        </button>
+        {pageInputs}
       </div>
       {!usingMock && !isMockSession && (extractionPending || extractionError) && (
         <div className="shrink-0 space-y-1 text-xs">
