@@ -99,9 +99,9 @@ export function CoadministrationTable({ analysis }: { analysis: AnalysisResponse
       ) : (
         <div className="mt-4 overflow-hidden rounded-2xl border border-border/85 bg-card shadow-[0_1px_3px_rgba(15,23,42,0.04),0_6px_18px_-12px_rgba(15,23,42,0.12)] print:mt-3 print:rounded-xl print:shadow-none">
           <div className="overflow-x-auto">
-            <table className="w-full table-fixed border-collapse text-left text-xs leading-relaxed">
+            <table className="block w-full border-collapse text-left text-xs leading-relaxed md:table md:table-fixed print:table print:table-fixed">
               <caption className="sr-only">{copy.title}</caption>
-              <thead className="border-b border-border/80 bg-muted/45 print:table-header-group">
+              <thead className="max-md:sr-only border-b border-border/80 bg-muted/45 md:table-header-group print:not-sr-only print:table-header-group">
                 <tr>
                   <th
                     scope="col"
@@ -123,19 +123,19 @@ export function CoadministrationTable({ analysis }: { analysis: AnalysisResponse
                   </th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-border/60">
+              <tbody className="block divide-y divide-border/60 md:table-row-group print:table-row-group">
                 {pairs.map((pair) => (
                   <tr
                     key={`${pair.first.id}-${pair.second.id}`}
-                    className="break-inside-avoid transition-colors hover:bg-muted/25"
+                    className="block space-y-2 p-3.5 break-inside-avoid transition-colors hover:bg-muted/25 md:table-row md:space-y-0 md:p-0 print:table-row print:space-y-0 print:p-0"
                   >
                     <th
                       scope="row"
-                      className="break-words px-4 py-3 align-top font-semibold text-foreground print:px-3 print:py-2"
+                      className="block break-words p-0 text-[13px] font-semibold text-foreground md:table-cell md:px-4 md:py-3 md:align-top md:text-xs print:table-cell print:px-3 print:py-2 print:align-top print:text-xs"
                     >
                       {pair.first.name} + {pair.second.name}
                     </th>
-                    <td className="px-4 py-3 align-top print:px-3 print:py-2">
+                    <td className="block p-0 md:table-cell md:px-4 md:py-3 md:align-top print:table-cell print:px-3 print:py-2 print:align-top">
                       <span
                         className={cn(
                           "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold leading-snug",
@@ -146,7 +146,7 @@ export function CoadministrationTable({ analysis }: { analysis: AnalysisResponse
                         <span>{copy[pair.status]}</span>
                       </span>
                     </td>
-                    <td className="break-words px-4 py-3 align-top text-foreground/85 print:px-3 print:py-2">
+                    <td className="block break-words p-0 text-foreground/85 md:table-cell md:px-4 md:py-3 md:align-top print:table-cell print:px-3 print:py-2 print:align-top">
                       {copy[pair.reason]}
                       {pair.source !== null && (
                         <>

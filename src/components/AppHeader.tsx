@@ -30,28 +30,28 @@ export function AppHeader() {
   const { t, appLang, setAppLang, payload, reset, started } = useSession();
   return (
     <header className="no-print sticky top-0 z-30 border-b bg-card/95 backdrop-blur">
-      <div className="mx-auto flex max-w-[1600px] items-center gap-3 px-4 py-2.5">
-        <Logo className="size-8 shrink-0" />
+      <div className="mx-auto flex max-w-[1600px] items-center gap-2 px-3 py-2 sm:gap-3 sm:px-4 sm:py-2.5">
+        <Logo className="size-7 shrink-0 sm:size-8" />
         <div className="min-w-0 flex-1">
-          <p className="truncate font-semibold leading-tight">{t.appName}</p>
-          <p lang="en" className="truncate text-xs text-muted-foreground">
+          <p className="truncate text-sm font-semibold leading-tight sm:text-base">{t.appName}</p>
+          <p lang="en" className="truncate text-[11px] text-muted-foreground sm:text-xs">
             {t.tagline}
           </p>
         </div>
-        <span className="hidden rounded-md bg-muted px-2 py-1 text-xs sm:inline">
+        <span className="hidden rounded-md bg-muted px-2 py-1 text-xs md:inline">
           {t.today}{" "}
           <span className="font-mono font-semibold">
             {formatSwissDate(payload.session_context.reference_date)}
           </span>
         </span>
-        <div className="flex rounded-md border p-0.5" role="group" aria-label={t.interface}>
+        <div className="flex shrink-0 rounded-md border p-0.5" role="group" aria-label={t.interface}>
           {LANGS.map((l) => (
             <button
               type="button"
               key={l}
               onClick={() => setAppLang(l)}
               className={cn(
-                "cursor-pointer rounded px-2 py-1 text-xs font-semibold uppercase",
+                "cursor-pointer rounded px-1.5 py-1 text-[11px] font-semibold uppercase sm:px-2 sm:text-xs",
                 appLang === l ? "bg-ink text-ink-foreground" : "text-muted-foreground hover:text-foreground",
               )}
             >
@@ -62,7 +62,7 @@ export function AppHeader() {
         {started && (
           <AlertDialog>
             <AlertDialogTrigger asChild>
-              <Button variant="outline" size="sm">
+              <Button variant="outline" size="sm" aria-label={t.newSession} className="shrink-0 px-2 sm:px-3">
                 <RotateCcw /> <span className="hidden sm:inline">{t.newSession}</span>
               </Button>
             </AlertDialogTrigger>

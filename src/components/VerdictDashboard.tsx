@@ -167,7 +167,7 @@ function Card({ vaccine }: { vaccine: AnalysisVaccine }) {
       aria-label={vaccine.name}
       data-vaccine-id={vaccine.id}
       className={cn(
-        "overflow-hidden rounded-2xl border bg-card p-5 transition-all duration-200",
+        "overflow-hidden rounded-2xl border bg-card p-4 transition-all duration-200 sm:p-5",
         "shadow-[0_1px_3px_rgba(15,23,42,0.05),0_8px_24px_-14px_rgba(15,23,42,0.14)]",
         "hover:shadow-[0_4px_14px_rgba(15,23,42,0.08),0_12px_28px_-14px_rgba(15,23,42,0.18)]",
         cardBorder,
@@ -489,10 +489,11 @@ export function VerdictDashboard() {
 
   return (
     <section className="space-y-4" lang={evaluation.language}>
-      <div className="flex flex-wrap items-center justify-between gap-2">
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
         <Button
           variant="ghost"
           size="sm"
+          className="self-start -ml-2 sm:ml-0"
           onClick={() => {
             clearSelection();
             setView("triage");
@@ -517,7 +518,7 @@ export function VerdictDashboard() {
               {t.followUpUpdating}
             </span>
           )}
-          <Button onClick={() => setView("patient")}>
+          <Button className="ml-auto sm:ml-0" onClick={() => setView("patient")}>
             <UserRound /> {t.showPatient}
           </Button>
         </div>
@@ -600,7 +601,7 @@ export function VerdictDashboard() {
       {blockingFollowUps.length > 0 && (
         <section
           aria-labelledby="blocking-followups-title"
-          className="space-y-3 rounded-xl border border-primary/30 bg-accent/45 p-4"
+          className="space-y-3 rounded-xl border border-primary/30 bg-accent/45 p-3.5 sm:p-4"
         >
           <div className="flex flex-wrap items-start justify-between gap-2">
             <div className="flex items-start gap-2.5">
@@ -641,19 +642,19 @@ export function VerdictDashboard() {
                 <div
                   role="group"
                   aria-label={item.question}
-                  className="inline-flex shrink-0 self-start rounded-md border bg-background p-0.5 sm:self-center"
+                  className="grid w-full grid-cols-2 rounded-md border bg-background p-0.5 sm:inline-flex sm:w-auto sm:shrink-0 sm:self-center"
                 >
                   <button
                     type="button"
                     onClick={() => answerFollowUp?.({ [item.field]: false })}
-                    className="cursor-pointer rounded px-3 py-1 text-xs font-medium text-foreground transition-colors hover:bg-ink hover:text-ink-foreground"
+                    className="cursor-pointer rounded px-3 py-1.5 text-xs font-medium text-foreground transition-colors hover:bg-ink hover:text-ink-foreground sm:py-1"
                   >
                     {t.no}
                   </button>
                   <button
                     type="button"
                     onClick={() => answerFollowUp?.({ [item.field]: true })}
-                    className="cursor-pointer rounded px-3 py-1 text-xs font-medium text-foreground transition-colors hover:bg-primary hover:text-primary-foreground"
+                    className="cursor-pointer rounded px-3 py-1.5 text-xs font-medium text-foreground transition-colors hover:bg-primary hover:text-primary-foreground sm:py-1"
                   >
                     {t.yes}
                   </button>
@@ -667,7 +668,7 @@ export function VerdictDashboard() {
         items={sortedVaccines}
         getKey={(vaccine) => vaccine.id}
         renderItem={(vaccine) => <Card vaccine={vaccine} />}
-        twoColQuery="(min-width: 1280px)"
+        twoColQuery="(min-width: 768px) and (max-width: 1023px), (min-width: 1280px)"
       />
     </section>
   );

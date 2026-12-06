@@ -15,10 +15,10 @@ function Workspace() {
   const { started, view, t, evaluation, evaluationPending, evaluationError, runEvaluation, setView } = useSession();
   if ((view === "verdict" || view === "patient") && !evaluation) {
     return (
-      <div className="mx-auto max-w-xl space-y-3 rounded-lg border bg-card p-5">
+      <div className="mx-auto max-w-xl space-y-3 rounded-lg border bg-card p-4 sm:p-5">
         {evaluationPending && <p role="status">{t.evaluating}</p>}
         {evaluationError && <p role="alert">{t[`api_${evaluationError}`]}</p>}
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           <Button variant="outline" onClick={() => setView("triage")}>{t.backToTriage}</Button>
           {evaluationError && <Button onClick={() => void runEvaluation()}>{t.evaluate}</Button>}
         </div>
@@ -28,14 +28,14 @@ function Workspace() {
   if (view === "patient") return <PatientExplainer />;
   if (!started) {
     return (
-      <div className="mx-auto max-w-3xl py-6">
+      <div className="mx-auto max-w-3xl py-2 sm:py-6">
         <BookletStart />
       </div>
     );
   }
   return (
     <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]">
-      <div className="flex flex-col lg:sticky lg:top-[68px] lg:h-[calc(100vh-132px)] lg:self-start">
+      <div className="flex min-w-0 flex-col lg:sticky lg:top-[68px] lg:h-[calc(100vh-132px)] lg:self-start">
         <h2 className="mb-2 shrink-0 text-sm font-semibold uppercase tracking-wide text-muted-foreground">
           {t.booklet}
         </h2>
@@ -65,7 +65,7 @@ export function VaccTrackerApp() {
       <TooltipProvider delayDuration={200}>
         <div className="flex min-h-screen flex-col bg-background">
           <AppHeader />
-          <main className="mx-auto w-full max-w-[1600px] flex-1 p-4">
+          <main className="mx-auto w-full max-w-[1600px] flex-1 p-3 sm:p-4">
             <Workspace />
           </main>
           <AppFooter />

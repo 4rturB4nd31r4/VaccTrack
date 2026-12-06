@@ -206,7 +206,7 @@ export function PatientPanel() {
 
   return (
     <section className="space-y-3">
-      <div className="flex items-center justify-between gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
         <h2 className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">
           {t.patient}
         </h2>
@@ -214,7 +214,7 @@ export function PatientPanel() {
           <Lock className="size-3 shrink-0" /> {t.privacy}
         </p>
       </div>
-      <div className="grid gap-2 sm:grid-cols-3" onMouseLeave={() => setHoveredId(null)}>
+      <div className="grid grid-cols-1 gap-2 md:grid-cols-3" onMouseLeave={() => setHoveredId(null)}>
         <PatientField
           label={t.birthDate}
           f={pe.birth_date}
@@ -381,7 +381,7 @@ function Row({ v, dup }: { v: VaccinationEntry; dup: VaccinationEntry | undefine
       }}
       onClick={() => select(v.source_region ? v.id : null)}
       className={cn(
-        "border-b align-top transition-colors last:border-b-0 [&>td]:px-2 [&>td]:py-2",
+        "grid grid-cols-[minmax(0,5fr)_minmax(0,7fr)] gap-x-2.5 gap-y-2 border-b p-3 align-top transition-colors last:border-b-0 @[740px]:table-row @[740px]:p-0 @[740px]:[&>td]:px-2 @[740px]:[&>td]:py-2",
         tone === "draft" && "bg-muted/35 shadow-[inset_3px_0_0_var(--border)]",
         tone === "review" && "bg-warning-soft shadow-[inset_3px_0_0_var(--warning)]",
         tone === "bad" && "bg-danger-soft shadow-[inset_3px_0_0_var(--danger)]",
@@ -390,8 +390,16 @@ function Row({ v, dup }: { v: VaccinationEntry; dup: VaccinationEntry | undefine
         v.source_region && "cursor-pointer",
       )}
     >
-      <td className="max-w-[9rem] text-xs text-muted-foreground">{v.page_section}</td>
-      <td className="w-32">
+      <td className="col-span-2 block text-xs font-medium text-muted-foreground @[740px]:table-cell @[740px]:max-w-[8.5rem] @[740px]:font-normal">
+        {v.page_section}
+      </td>
+      <td className="col-span-1 block @[740px]:table-cell @[740px]:w-32">
+        <span
+          aria-hidden="true"
+          className="mb-1 block text-[10px] font-semibold uppercase tracking-wide text-muted-foreground @[740px]:hidden"
+        >
+          {t.date}
+        </span>
         <Input
           value={dateDraft}
           data-cell-field="date"
@@ -523,7 +531,13 @@ function Row({ v, dup }: { v: VaccinationEntry; dup: VaccinationEntry | undefine
           )}
         </div>
       </td>
-      <td className="min-w-[9rem]">
+      <td className="col-span-1 block @[740px]:table-cell @[740px]:min-w-[9rem]">
+        <span
+          aria-hidden="true"
+          className="mb-1 block text-[10px] font-semibold uppercase tracking-wide text-muted-foreground @[740px]:hidden"
+        >
+          {t.vaccine}
+        </span>
         <Input
           value={v.vaccine_raw}
           data-cell-field="vaccine"
@@ -666,7 +680,13 @@ function Row({ v, dup }: { v: VaccinationEntry; dup: VaccinationEntry | undefine
           )}
         </div>
       </td>
-      <td className="w-28">
+      <td className="col-span-1 block @[740px]:table-cell @[740px]:w-24">
+        <span
+          aria-hidden="true"
+          className="mb-1 block text-[10px] font-semibold uppercase tracking-wide text-muted-foreground @[740px]:hidden"
+        >
+          {t.lot}
+        </span>
         <Input
           value={v.lot_number ?? ""}
           onClick={(e) => e.stopPropagation()}
@@ -676,7 +696,13 @@ function Row({ v, dup }: { v: VaccinationEntry; dup: VaccinationEntry | undefine
           disabled={v.ignored}
         />
       </td>
-      <td className="w-12 text-center">
+      <td className="col-span-1 flex flex-col items-start @[740px]:table-cell @[740px]:w-11 @[740px]:text-center">
+        <span
+          aria-hidden="true"
+          className="mb-1 block text-[10px] font-semibold uppercase tracking-wide text-muted-foreground @[740px]:hidden"
+        >
+          {t.stamp}
+        </span>
         <button
           type="button"
           disabled={v.ignored}
@@ -686,14 +712,20 @@ function Row({ v, dup }: { v: VaccinationEntry; dup: VaccinationEntry | undefine
           }}
           aria-label={t.stamp}
           className={cn(
-            "mt-1.5 inline-grid size-6 place-items-center rounded disabled:opacity-45",
+            "inline-grid size-8 place-items-center rounded border border-border/70 bg-card disabled:opacity-45 @[740px]:mt-1.5 @[740px]:size-6 @[740px]:border-0 @[740px]:bg-transparent",
             v.has_official_stamp ? "text-success" : "text-muted-foreground/40",
           )}
         >
           <Stamp className="size-4" />
         </button>
       </td>
-      <td className="min-w-[7rem]">
+      <td className="col-span-2 block @[740px]:table-cell @[740px]:min-w-[6.5rem]">
+        <span
+          aria-hidden="true"
+          className="mb-1 block text-[10px] font-semibold uppercase tracking-wide text-muted-foreground @[740px]:hidden"
+        >
+          {t.notes}
+        </span>
         <Input
           value={v.notes ?? ""}
           onClick={(e) => e.stopPropagation()}
@@ -718,7 +750,7 @@ function Row({ v, dup }: { v: VaccinationEntry; dup: VaccinationEntry | undefine
           </div>
         )}
       </td>
-      <td className="w-44">
+      <td className="col-span-2 block border-t border-border/50 pt-2 @[740px]:table-cell @[740px]:w-44 @[740px]:border-t-0 @[740px]:pt-2">
         <div className="flex flex-col items-start gap-1">
           <span
             className={cn(
@@ -901,15 +933,16 @@ function RowsTable({ rows }: { rows: VaccinationEntry[] }) {
   }
   return (
     <div className="overflow-x-auto">
-      <table className="w-full min-w-[860px] text-sm">
-        <thead className="bg-muted text-left text-xs text-muted-foreground [&_th]:px-1 [&_th]:py-1 [&_th]:font-medium">
-          <tr>
+      <table className="block w-full text-sm @[740px]:table @[740px]:min-w-[740px]">
+        <thead className="block border-b bg-muted/65 px-3 py-2 text-left text-xs text-muted-foreground @[740px]:table-header-group @[740px]:border-b-0 @[740px]:bg-muted @[740px]:p-0 @[740px]:[&_th]:px-1 @[740px]:[&_th]:py-1 @[740px]:[&_th]:font-medium">
+          <tr className="flex flex-wrap items-center gap-1 @[740px]:table-row">
             {COLS.map((c) => {
               const label = t[c];
               const on = sort?.col === c;
               return (
                 <th
                   key={c}
+                  className="block p-0 @[740px]:table-cell"
                   aria-sort={on ? (sort.dir === 1 ? "ascending" : "descending") : "none"}
                 >
                   <button
@@ -919,8 +952,8 @@ function RowsTable({ rows }: { rows: VaccinationEntry[] }) {
                     }
                     title={fmt(t.sortBy, { col: label })}
                     className={cn(
-                      "group inline-flex items-center gap-1 rounded px-1 py-1 hover:bg-background hover:text-foreground",
-                      on && "text-foreground",
+                      "group inline-flex items-center gap-1 rounded border border-border/70 bg-card px-2 py-1 hover:bg-background hover:text-foreground @[740px]:border-0 @[740px]:bg-transparent @[740px]:px-1",
+                      on && "border-primary/40 text-foreground",
                     )}
                   >
                     {label}
@@ -939,7 +972,7 @@ function RowsTable({ rows }: { rows: VaccinationEntry[] }) {
             })}
           </tr>
         </thead>
-        <tbody onMouseLeave={() => setHoveredId(null)}>
+        <tbody className="block @[740px]:table-row-group" onMouseLeave={() => setHoveredId(null)}>
           {sorted.map((r) => (
             <Row key={r.id} v={r} dup={dups.get(r.id)} />
           ))}
@@ -1021,9 +1054,9 @@ export function ExtractionTable() {
           <Plus /> {t.addRow}
         </Button>
       </div>
-      <div className="overflow-hidden rounded-lg border bg-card shadow-panel">
+      <div className="@container overflow-hidden rounded-lg border bg-card shadow-panel">
         <RowsTable rows={rows} />
-        <div className="flex flex-col gap-2 border-t px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex flex-col gap-2.5 border-t px-3 py-3 sm:flex-row sm:items-center sm:justify-between sm:px-4">
           <div className="min-w-0 text-xs text-muted-foreground">
             {msgs.length > 0 && (
               <>
@@ -1031,7 +1064,7 @@ export function ExtractionTable() {
               </>
             )}
           </div>
-          <div className="flex shrink-0 flex-wrap items-center gap-2">
+          <div className="grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto sm:shrink-0 sm:flex-wrap sm:items-center">
             <Button
               size="lg"
               variant="secondary"
@@ -1040,7 +1073,7 @@ export function ExtractionTable() {
                 clearSelection();
                 setPayload(confirmAllEntries);
               }}
-              className="shrink-0"
+              className="w-full shrink-0 sm:w-auto"
             >
               <CheckCheck /> {t.confirmAll}
             </Button>
@@ -1048,7 +1081,7 @@ export function ExtractionTable() {
               size="lg"
               disabled={!ok || extractionPending}
               onClick={() => setView("triage")}
-              className="shrink-0"
+              className="w-full shrink-0 sm:w-auto"
             >
               {t.next} <ArrowRight />
             </Button>

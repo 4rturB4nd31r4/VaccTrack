@@ -140,7 +140,7 @@ export function BookletStart() {
         void onFiles(e.dataTransfer.files);
       }}
       className={cn(
-        "flex h-full min-h-[420px] flex-col items-center justify-center gap-5 rounded-lg border-2 border-dashed border-input bg-card p-8 text-center transition-colors",
+        "flex h-full min-h-[320px] flex-col items-center justify-center gap-4 rounded-lg border-2 border-dashed border-input bg-card p-5 text-center transition-colors sm:min-h-[420px] sm:gap-5 sm:p-8",
         drag && "border-primary bg-accent",
       )}
     >
@@ -152,7 +152,7 @@ export function BookletStart() {
         {!usingMock && <p className="mt-1 text-sm text-muted-foreground">{t.uploadHint}</p>}
       </div>
       <UploadNotice />
-      <div className="flex flex-wrap justify-center gap-2">
+      <div className="flex w-full max-w-sm flex-col items-stretch justify-center gap-2 sm:w-auto sm:max-w-none sm:flex-row sm:flex-wrap sm:items-center">
         {!usingMock && (
           <>
             <Button disabled={uploadDisabled} onClick={() => fileRef.current?.click()}>
@@ -422,7 +422,7 @@ export function BookletViewer() {
 
   if (!page) {
     return (
-      <div className="flex h-full min-h-[320px] flex-col items-center justify-center gap-3 rounded-lg border border-dashed bg-card p-6 text-center text-sm text-muted-foreground">
+      <div className="flex h-full min-h-[220px] flex-col items-center justify-center gap-3 rounded-lg border border-dashed bg-card p-5 text-center text-sm text-muted-foreground sm:min-h-[300px] sm:p-6">
         <Keyboard className="size-6" />
         <p>{t.sidebar_no_booklet}</p>
         {!usingMock && !isMockSession && (
@@ -451,7 +451,7 @@ export function BookletViewer() {
   return (
     <div className="flex h-full min-h-0 flex-col gap-2">
       <div
-        className="relative min-h-[280px] flex-1 overflow-hidden rounded-lg border bg-ink lg:min-h-0"
+        className="relative h-[44vh] min-h-[240px] max-h-[360px] overflow-hidden rounded-lg border bg-ink sm:h-[400px] sm:max-h-[460px] lg:h-auto lg:max-h-none lg:min-h-0 lg:flex-1"
         onMouseEnter={() => {
           isPointerOverBookletRef.current = true;
         }}
@@ -611,7 +611,7 @@ export function BookletViewer() {
           </Button>
         </div>
       </div>
-      <div className="flex shrink-0 gap-2 overflow-x-auto pb-1">
+      <div className="flex shrink-0 snap-x gap-2 overflow-x-auto pb-1">
         {pages.map((p, i) => (
           <button
             type="button"

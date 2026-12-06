@@ -178,7 +178,7 @@ function PatientVaccineCard({
   return (
     <div
       className={cn(
-        "break-inside-avoid overflow-hidden rounded-2xl border p-5 transition-shadow print:p-4",
+        "break-inside-avoid overflow-hidden rounded-2xl border p-4 transition-shadow sm:p-5 print:p-4",
         "shadow-[0_1px_3px_rgba(15,23,42,0.04),0_6px_18px_-12px_rgba(15,23,42,0.12)] print:shadow-none",
         cardBorder,
       )}
@@ -268,7 +268,7 @@ function PatientVaccineCard({
               const ics = buildCalendarIcs(item, lang, referenceDate);
               if (ics) downloadIcsFile(ics, calendarFilename(item, lang, referenceDate));
             }}
-            className="inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-border/80 bg-card px-2.5 py-1 text-xs font-medium text-foreground/85 transition-colors hover:border-primary/40 hover:bg-accent hover:text-accent-foreground"
+            className="inline-flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-md border border-border/80 bg-card px-2.5 py-1.5 text-xs font-medium text-foreground/85 transition-colors hover:border-primary/40 hover:bg-accent hover:text-accent-foreground sm:w-auto sm:justify-start sm:py-1"
           >
             <CalendarPlus className="size-3.5 shrink-0" />
             <span>{pt.addToCalendar}</span>
@@ -346,9 +346,9 @@ export function PatientExplainer() {
   };
 
   return (
-    <div className="mx-auto max-w-5xl space-y-5 py-4 print:max-w-none print:space-y-0 print:py-0">
-      <div className="no-print flex flex-wrap items-center justify-between gap-2">
-        <Button variant="ghost" onClick={() => setView("verdict")}>
+    <div className="mx-auto max-w-5xl space-y-4 py-2 sm:space-y-5 sm:py-4 print:max-w-none print:space-y-0 print:py-0">
+      <div className="no-print flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+        <Button variant="ghost" className="self-start -ml-2 sm:ml-0" onClick={() => setView("verdict")}>
           <ArrowLeft /> {t.back}
         </Button>
         <div className="flex flex-wrap items-center gap-2">
@@ -357,20 +357,26 @@ export function PatientExplainer() {
               variant="outline"
               disabled={evaluationPending}
               onClick={handleDownloadAllReminders}
+              className="flex-1 sm:flex-none"
             >
               <CalendarPlus /> {pt.downloadAllReminders}
             </Button>
           )}
-          <Button variant="outline" disabled={evaluationPending} onClick={handlePrint}>
+          <Button
+            variant="outline"
+            disabled={evaluationPending}
+            onClick={handlePrint}
+            className="flex-1 sm:flex-none"
+          >
             {evaluationPending ? <Loader2 className="animate-spin" /> : <Printer />} {t.print}
           </Button>
         </div>
       </div>
       <article
         lang={lang}
-        className="rounded-2xl border bg-background/60 p-6 shadow-panel sm:p-8 print:rounded-none print:border-0 print:bg-card print:p-0 print:shadow-none"
+        className="rounded-2xl border bg-background/60 p-4 shadow-panel sm:p-8 print:rounded-none print:border-0 print:bg-card print:p-0 print:shadow-none"
       >
-        <header className="flex flex-col gap-4 border-b pb-5 sm:flex-row sm:items-start sm:justify-between print:flex-row print:items-start print:justify-between print:pb-4">
+        <header className="flex flex-col gap-3.5 border-b pb-4 sm:flex-row sm:items-start sm:justify-between sm:gap-4 sm:pb-5 print:flex-row print:items-start print:justify-between print:pb-4">
           <div className="min-w-0 space-y-1">
             <p className="text-xs font-semibold uppercase tracking-wider text-primary">
               {pt.patientReportTitle}
@@ -383,7 +389,7 @@ export function PatientExplainer() {
             </div>
             <p className="text-sm text-muted-foreground">{pt.patientReportSubtitle}</p>
           </div>
-          <div className="flex shrink-0 flex-wrap items-center gap-2 whitespace-nowrap text-xs sm:flex-nowrap print:flex-nowrap">
+          <div className="flex flex-wrap items-center gap-1.5 text-xs sm:shrink-0 sm:gap-2 print:shrink-0 print:flex-nowrap">
             <span className="rounded-full border bg-card px-2.5 py-1 font-mono text-muted-foreground">
               {formatSwissDate(referenceDate)}
             </span>

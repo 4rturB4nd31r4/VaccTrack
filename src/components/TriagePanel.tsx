@@ -68,7 +68,7 @@ export function TriState({
           aria-checked={value === o.v}
           onClick={() => onChange(o.v)}
           className={cn(
-            "cursor-pointer rounded px-2 py-1 text-xs font-medium transition-colors",
+            "cursor-pointer rounded px-2.5 py-1.5 text-xs font-medium transition-colors sm:px-2 sm:py-1",
             value === o.v
               ? o.v === true
                 ? "bg-primary text-primary-foreground"
@@ -146,7 +146,7 @@ function CantonPicker({
           </button>
         </PopoverTrigger>
         <PopoverContent
-          className="w-64 p-0"
+          className="w-[min(18rem,calc(100vw-2rem))] p-0"
           align="start"
           data-keep-selection={hasCantonRegion ? "true" : undefined}
         >
@@ -272,7 +272,7 @@ export function TriagePanel() {
   ].filter(Boolean) as string[];
 
   return (
-    <section className="space-y-4 rounded-lg border bg-card p-4 shadow-panel">
+    <section className="space-y-4 rounded-lg border bg-card p-3.5 shadow-panel sm:p-4">
       <div>
         <Button
           type="button"
@@ -372,29 +372,31 @@ export function TriagePanel() {
               <h4 className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground/85">
                 {t[`triageGroup_${group.id}`]}
               </h4>
-              <div className="grid gap-x-6 gap-y-1.5 md:grid-cols-2">
+              <div className="grid gap-x-6 gap-y-1 md:grid-cols-2 lg:grid-cols-1 xl:grid-cols-2">
                 {group.fields.map((q) => (
                   <div
                     key={q}
-                    className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2 border-b border-dashed py-1"
+                    className="flex flex-col gap-1.5 border-b border-dashed py-2 sm:grid sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center sm:gap-2 sm:py-1.5"
                   >
-                    <span className={cn("min-w-0 text-sm", tri[q] === null && "text-muted-foreground")}>
+                    <span className={cn("min-w-0 text-sm leading-snug", tri[q] === null && "text-muted-foreground")}>
                       {t[`q_${q}`]}
                     </span>
-                    {q === "has_medical_prescription" ? (
-                      <TriState
-                        label={t[`q_${q}`]}
-                        value={tri.has_medical_prescription}
-                        allowNull={false}
-                        onChange={(v) => setTri({ has_medical_prescription: v === true })}
-                      />
-                    ) : (
-                      <TriState
-                        label={t[`q_${q}`]}
-                        value={tri[q] ?? null}
-                        onChange={(v) => setTri({ [q]: v })}
-                      />
-                    )}
+                    <div className="self-start sm:self-center">
+                      {q === "has_medical_prescription" ? (
+                        <TriState
+                          label={t[`q_${q}`]}
+                          value={tri.has_medical_prescription}
+                          allowNull={false}
+                          onChange={(v) => setTri({ has_medical_prescription: v === true })}
+                        />
+                      ) : (
+                        <TriState
+                          label={t[`q_${q}`]}
+                          value={tri[q] ?? null}
+                          onChange={(v) => setTri({ [q]: v })}
+                        />
+                      )}
+                    </div>
                   </div>
                 ))}
               </div>
@@ -443,7 +445,7 @@ export function TriagePanel() {
           size="lg"
           disabled={!ok || evaluationPending || extractionPending}
           onClick={() => void runEvaluation()}
-          className="shrink-0"
+          className="w-full shrink-0 sm:w-auto"
         >
           {evaluationPending ? <Loader2 className="animate-spin" /> : <ScanSearch />}{" "}
           {evaluationPending ? t.evaluating : t.evaluate}
