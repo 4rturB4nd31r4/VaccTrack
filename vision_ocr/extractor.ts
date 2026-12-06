@@ -209,7 +209,7 @@ export function extractBookletFromBuffer(
 imageBytes: Buffer | Uint8Array,
 options: BookletExtractionOptions,
 ): Promise<BookletExtractionResult | string>;
-/** Transcribe a fictional JPEG or PNG in memory on the Node.js server. */
+/** Transcribe a booklet JPEG or PNG in memory on the Node.js server. */
 export async function extractBookletFromBuffer(
 imageBytes: Buffer | Uint8Array,
 options: BookletExtractionOptions = {},

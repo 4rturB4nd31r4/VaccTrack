@@ -74,7 +74,7 @@ describe("assessment request", () => {
     })));
     const session = demoSession("B2");
     const assessment = evaluate(session).catch((error: unknown) => error);
-    const extraction = extract([], session.session_context, true).catch((error: unknown) => error);
+    const extraction = extract([], session.session_context).catch((error: unknown) => error);
     await vi.advanceTimersByTimeAsync(45_000);
     expect(signals[0]?.aborted).toBe(false);
     expect(signals[1]?.aborted).toBe(true);

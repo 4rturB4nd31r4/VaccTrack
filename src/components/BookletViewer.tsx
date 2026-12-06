@@ -66,28 +66,11 @@ export function computeFitZoomScale(
   return Math.min(3, Math.max(0.8, Math.min(fitScale, Math.max(1.5, 0.65 * fitScale))));
 }
 
-function UploadNotice() {
-  const { t, fictionalDataConfirmed, setFictionalDataConfirmed, extractionPending, extractionError } = useSession();
+function UploadStatus() {
+  const { t, extractionPending, extractionError } = useSession();
+  if (!extractionPending && !extractionError) return null;
   return (
-    <div className="space-y-2 text-sm">
-      <p className="text-muted-foreground">{t.fictionalOnly}</p>
-      {!usingMock && (
-        <label
-          className={cn(
-            "inline-flex items-start gap-2 select-none",
-            extractionPending ? "cursor-not-allowed opacity-60" : "cursor-pointer",
-          )}
-        >
-          <input
-            type="checkbox"
-            className="mt-0.5 size-4 cursor-pointer disabled:cursor-not-allowed"
-            checked={fictionalDataConfirmed}
-            disabled={extractionPending}
-            onChange={(event) => setFictionalDataConfirmed(event.target.checked)}
-          />
-          {t.fictionalConfirmed}
-        </label>
-      )}
+    <div className="shrink-0 space-y-2 text-sm">
       {extractionPending && (
         <p role="status" className="flex items-center justify-center gap-2">
           <Loader2 className="size-4 animate-spin" /> {t.readingBooklet}
@@ -99,14 +82,14 @@ function UploadNotice() {
 }
 
 export function BookletStart() {
-  const { t, load, payload, importBooklet, fictionalDataConfirmed, extractionPending, setExtractionError } = useSession();
+  const { t, load, payload, importBooklet, extractionPending, setExtractionError } = useSession();
   const fileRef = useRef<HTMLInputElement>(null);
   const camRef = useRef<HTMLInputElement>(null);
   const [drag, setDrag] = useState(false);
   const [loadingSample, setLoadingSample] = useState(false);
   const [cameraOpen, setCameraOpen] = useState(false);
   const busy = extractionPending || loadingSample;
-  const uploadDisabled = busy || !fictionalDataConfirmed || usingMock;
+  const uploadDisabled = busy || usingMock;
 
   const onFiles = (list: FileList | null) => {
     if (!list?.length || busy) return;
@@ -168,7 +151,7 @@ export function BookletStart() {
         <h2 className="text-lg font-semibold">{t.uploadTitle}</h2>
         {!usingMock && <p className="mt-1 text-sm text-muted-foreground">{t.uploadHint}</p>}
       </div>
-      <UploadNotice />
+      <UploadStatus />
       <div className="flex w-full max-w-sm flex-col items-stretch justify-center gap-2 sm:w-auto sm:max-w-none sm:flex-row sm:flex-wrap sm:items-center">
         {!usingMock && (
           <>
@@ -256,7 +239,6 @@ export function BookletViewer() {
     clearSelection,
     focusIds,
     importBooklet,
-    fictionalDataConfirmed,
     extractionPending,
     extractionError,
     evaluationPending,
@@ -441,7 +423,7 @@ export function BookletViewer() {
     return () => window.clearTimeout(timer);
   }, [selectedId, selectionSeq, activePage]);
 
-  const uploadDisabled = usingMock || isMockSession || !fictionalDataConfirmed || extractionPending || evaluationPending;
+  const uploadDisabled = usingMock || isMockSession || extractionPending || evaluationPending;
   const remainingPages = Math.max(0, MAX_BOOKLET_PAGES - pages.length);
   const canAddPages = !uploadDisabled && remainingPages > 0;
   const addPages = (list: FileList | null) => {
@@ -498,11 +480,7 @@ export function BookletViewer() {
       <div className="flex h-full min-h-[220px] flex-col items-center justify-center gap-3 rounded-lg border border-dashed bg-card p-5 text-center text-sm text-muted-foreground sm:min-h-[300px] sm:p-6">
         <Keyboard className="size-6" />
         <p>{t.sidebar_no_booklet}</p>
-        {!usingMock && !isMockSession && (
-          <div className="shrink-0">
-            <UploadNotice />
-          </div>
-        )}
+        {!usingMock && !isMockSession && <UploadStatus />}
         <div className="flex flex-wrap items-center justify-center gap-2">
           <Button variant="outline" size="sm" disabled={!canAddPages} onClick={() => addRef.current?.click()}>
             <Plus /> {t.addPage}

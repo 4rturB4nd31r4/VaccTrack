@@ -26,7 +26,6 @@ const measurements = [];
 for (const [id, canton] of cases) {
   try {
     const form = new FormData();
-    form.set("fictional_data_confirmed", "true");
     form.set("pharmacy_canton", canton);
     form.set("app_language", language);
     for (const name of files.filter((file) => file.startsWith(id + "_"))) {

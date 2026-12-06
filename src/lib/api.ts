@@ -6,8 +6,6 @@ import { toWirePayload } from "./review";
 export const usingMock = process.env.NEXT_PUBLIC_DEMO_MODE === "true";
 
 export type ApiErrorCode =
-  | "fictional_data_required"
-  | "fictional_booklet_required"
   | "invalid_upload"
   | "upload_too_large"
   | "ocr_unavailable"
@@ -31,8 +29,6 @@ export class ApiError extends Error {
 }
 
 const ERROR_CODES: ReadonlySet<string> = new Set<ApiErrorCode>([
-  "fictional_data_required",
-  "fictional_booklet_required",
   "invalid_upload",
   "upload_too_large",
   "ocr_unavailable",
@@ -92,16 +88,13 @@ export async function health(): Promise<HealthResponse> {
 export async function extract(
   files: File[],
   ctx: { pharmacy_canton: string; app_language: Lang },
-  fictionalDataConfirmed: boolean,
   signal?: AbortSignal,
 ): Promise<VaccineSessionPayload> {
-  if (!fictionalDataConfirmed) throw new ApiError("fictional_data_required");
   if (usingMock) throw new ApiError("demo_upload_unavailable");
   const body = new FormData();
   files.forEach((file) => body.append("images", file));
   body.set("pharmacy_canton", ctx.pharmacy_canton);
   body.set("app_language", ctx.app_language);
-  body.set("fictional_data_confirmed", "true");
   return json("/api/v1/extract", { method: "POST", body, signal }, "ocr_failed");
 }
 

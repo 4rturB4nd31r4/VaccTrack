@@ -1,11 +1,10 @@
 // @vitest-environment node
-import { readFile, readdir } from "node:fs/promises";
+import { readFile } from "node:fs/promises";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { POST as evaluate } from "../../app/api/v1/evaluate/route";
 import { POST as extract } from "../../app/api/v1/extract/route";
 import type { VaccineSessionPayload } from "@/types/contract";
 import type { AnalysisResponse } from "@/types/analysis";
-import { isBundledBookletImage } from "../../vision_ocr/bundledImages";
 import { normalizeVaccine } from "../../vision_ocr/normalizer";
 import { responsesFixture, copyFromRequest } from "./evaluation-fixture";
 
@@ -14,7 +13,7 @@ const localVision = "http://127.0.0.1:8080/v1/chat/completions";
 const openaiVision = "https://api.openai.com/v1/chat/completions";
 const region = { x: 0.04, y: 0.25, width: 0.45, height: 0.12 };
 
-async function upload(confirmed = true, multipart = true, alterLastPage = false) {
+async function upload(multipart = true, alterLastPage = false) {
   const example = new URL("../../public/booklets/B1_Meier_p3-4.jpg", import.meta.url);
   const bytes = await readFile(example);
   const image = new Blob([new Uint8Array(bytes)], { type: "image/jpeg" });
@@ -22,7 +21,6 @@ async function upload(confirmed = true, multipart = true, alterLastPage = false)
   const form = new FormData();
   form.append("images", !multipart && alterLastPage ? altered : image, "B1_Meier_p3-4.jpg");
   if (multipart) form.append("images", alterLastPage ? altered : image, "B1_Meier_p3-4.jpg");
-  form.append("fictional_data_confirmed", String(confirmed));
   form.append("pharmacy_canton", "ZH");
   form.append("app_language", "fr");
   return new Request(origin + "/api/v1/extract", { method: "POST", body: form });
@@ -152,17 +150,9 @@ describe("native booklet API", () => {
     });
   });
 
-  it("requires fictional data consent before contacting local vision", async () => {
-    const provider = installVisionFixture();
-    const response = await extract(await upload(false, false));
-    expect(response.status).toBe(422);
-    expect(await response.json()).toEqual({ error: "fictional_data_required" });
-    expect(provider).not.toHaveBeenCalled();
-  });
-
   it("infers two-digit booklet years to dd.mm.yyyy with birth-date context, caps confidence, and requires review", async () => {
     installVisionFixture(localVision, "16.6.92", "14.03.1992");
-    const withBirth = await extract(await upload(true, false));
+    const withBirth = await extract(await upload(false));
     expect(withBirth.status).toBe(200);
     const sessionWithBirth = await withBirth.json() as VaccineSessionPayload;
     expect(sessionWithBirth.vaccinations_extracted[0]).toMatchObject({
@@ -215,7 +205,7 @@ describe("native booklet API", () => {
         },
       }],
     })));
-    const withoutBirth = await extract(await upload(true, false));
+    const withoutBirth = await extract(await upload(false));
     expect(withoutBirth.status).toBe(200);
     const sessionWithoutBirth = await withoutBirth.json() as VaccineSessionPayload;
     expect(sessionWithoutBirth.vaccinations_extracted[0]).toMatchObject({
@@ -231,7 +221,7 @@ describe("native booklet API", () => {
 
     // 4-digit OCR date with single-digit month (14.6.2004) normalizes to 14.06.2004 without date_inferred_from
     installVisionFixture(localVision, "14.6.2004", "14.03.1992");
-    const singleDigitMonth = await extract(await upload(true, false));
+    const singleDigitMonth = await extract(await upload(false));
     expect(singleDigitMonth.status).toBe(200);
     const singleDigitSession = await singleDigitMonth.json() as VaccineSessionPayload;
     expect(singleDigitSession.vaccinations_extracted[0]).toMatchObject({
@@ -345,7 +335,6 @@ describe("native booklet API", () => {
     const bytes = await readFile(example);
     const form = new FormData();
     form.append("images", new Blob([new Uint8Array(bytes)], { type: "image/jpeg" }), "B3_Zbinden_p1-2.jpg");
-    form.append("fictional_data_confirmed", "true");
     form.append("pharmacy_canton", "");
     form.append("app_language", "de");
 
@@ -405,7 +394,7 @@ describe("native booklet API", () => {
 
   it("flags post-reference dates and returns localizable warnings", async () => {
     installVisionFixture(localVision, "15.03.2027", "14.03.2027");
-    const response = await extract(await upload(true, false));
+    const response = await extract(await upload(false));
     expect(response.status).toBe(200);
     const session = await response.json() as VaccineSessionPayload;
     expect(session.extraction_warning_codes).toContain("birth");
@@ -427,54 +416,30 @@ describe("native booklet API", () => {
   ])("rejects unauthorized remote endpoint %s even with a key", async (endpoint) => {
     const provider = installVisionFixture(endpoint);
     vi.stubEnv("VISION_OCR_API_KEY", "test-key");
-    const response = await extract(await upload(true, false));
+    const response = await extract(await upload(false));
     expect(response.status).toBe(503);
     expect(await response.json()).toEqual({ error: "ocr_unavailable" });
     expect(provider).not.toHaveBeenCalled();
   });
 
-  it("requires a key for OpenAI and sends original scans with bearer authentication", async () => {
+  it("requires a key for OpenAI and accepts arbitrary valid booklet images with bearer authentication", async () => {
     const provider = installVisionFixture(openaiVision);
-    const withoutKey = await extract(await upload(true, false));
+    const withoutKey = await extract(await upload(false));
     expect(withoutKey.status).toBe(503);
     expect(provider).not.toHaveBeenCalled();
 
     vi.stubEnv("VISION_OCR_API_KEY", "test-key");
-    const withoutConfirmation = await extract(await upload(false, false));
-    expect(withoutConfirmation.status).toBe(422);
-    expect(provider).not.toHaveBeenCalled();
-
-    const withOriginal = await extract(await upload(true, false));
-    expect(withOriginal.status).toBe(200);
-    expect(provider).toHaveBeenCalledTimes(1);
+    const withCustomPhoto = await extract(await upload(true, true));
+    expect(withCustomPhoto.status).toBe(200);
+    expect(provider).toHaveBeenCalledTimes(2);
     expect(String(provider.mock.calls[0]?.[0])).toBe(openaiVision);
     expect(new Headers(provider.mock.calls[0]?.[1].headers).get("authorization")).toBe("Bearer test-key");
-  });
-
-  it("blocks an entire OpenAI batch when one file differs from the original and preserves local OCR", async () => {
-    const provider = installVisionFixture(openaiVision);
-    vi.stubEnv("VISION_OCR_API_KEY", "test-key");
-    const external = await extract(await upload(true, true, true));
-    expect(external.status).toBe(422);
-    expect(await external.json()).toEqual({ error: "fictional_booklet_required" });
-    expect(provider).not.toHaveBeenCalled();
 
     const localProvider = installVisionFixture();
-    const local = await extract(await upload(true, false, true));
+    const local = await extract(await upload(false, true));
     expect(local.status).toBe(200);
     expect(localProvider).toHaveBeenCalledTimes(1);
     expect(new Headers(localProvider.mock.calls[0]?.[1].headers).has("authorization")).toBe(false);
-  });
-
-  it("recognizes all original pack pages and the samples served by the app", async () => {
-    const originals = new URL("../../GSK_Data_Pack/03_Vaccination_booklets/", import.meta.url);
-    const examples = new URL("../../public/booklets/", import.meta.url);
-    const pages = (await readdir(originals)).filter((name) => name.endsWith(".jpg"));
-    expect(pages).toHaveLength(12);
-    for (const page of pages) {
-      expect(isBundledBookletImage(await readFile(new URL(page, originals))), page).toBe(true);
-      expect(isBundledBookletImage(await readFile(new URL(page, examples))), page).toBe(true);
-    }
   });
 
   it("normalizes additional Swiss brand labels and handles 2-digit birth year, multi-page headers, and month_year future checks", async () => {
@@ -568,7 +533,7 @@ describe("native booklet API", () => {
       });
     }));
 
-    const response = await extract(await upload(true, true));
+    const response = await extract(await upload(true));
     expect(response.status).toBe(200);
     const session = await response.json() as VaccineSessionPayload;
     expect(session.patient_extracted.birth_date).toMatchObject({
@@ -651,7 +616,7 @@ describe("native booklet API", () => {
       });
     }));
 
-    const res = await extract(await upload(true, true));
+    const res = await extract(await upload(true));
     expect(res.status).toBe(200);
     const merged = await res.json() as VaccineSessionPayload;
     expect(merged.patient_extracted.allergies).toMatchObject({
@@ -738,7 +703,6 @@ describe("native booklet API", () => {
     const bytes = await readFile(example);
     const form = new FormData();
     form.append("images", new Blob([new Uint8Array(bytes)], { type: "image/jpeg" }), "B1_Meier_p1-2.jpg");
-    form.append("fictional_data_confirmed", "true");
     form.append("pharmacy_canton", "");
     form.append("app_language", "fr");
 

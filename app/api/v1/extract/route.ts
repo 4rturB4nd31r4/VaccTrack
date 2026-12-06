@@ -4,7 +4,6 @@ import { bookletImageInfo } from "@/server/booklet-image";
 import { buildBookletSession } from "@/server/booklet-session";
 import { ApiError, limitedBody, runApi } from "@/server/http";
 import { cantonSchema, languageSchema } from "@/server/session-schema";
-import { isBundledBookletImage } from "../../../../vision_ocr/bundledImages";
 import { HttpVisionEngine, VisionConfigurationError, VisionTimeoutError } from "../../../../vision_ocr/engine";
 import { extractBookletFromBuffer } from "../../../../vision_ocr/extractor";
 
@@ -24,9 +23,6 @@ export async function POST(request: Request): Promise<Response> {
       if (error instanceof ApiError) throw error;
       throw new ApiError("invalid_upload", 400);
     });
-    if (form.get("fictional_data_confirmed") !== "true") {
-      throw new ApiError("fictional_data_required", 422);
-    }
     const canton = cantonSchema.or(z.literal("")).safeParse(form.get("pharmacy_canton"));
     const appLanguage = languageSchema.safeParse(form.get("app_language"));
     const files = form.getAll("images");
@@ -63,10 +59,6 @@ export async function POST(request: Request): Promise<Response> {
     let ocrStart: number | undefined;
     try {
       const engine = HttpVisionEngine.fromEnv();
-      // Check the entire batch before starting any external request.
-      if (engine.requiresBundledImages && images.some(({ bytes }) => !isBundledBookletImage(bytes))) {
-        throw new ApiError("fictional_booklet_required", 422);
-      }
       measure("upload_preprocess", uploadStart);
       ocrStart = performance.now();
       const transcriptions = await Promise.all(images.map(({ bytes, mediaType, page }) =>

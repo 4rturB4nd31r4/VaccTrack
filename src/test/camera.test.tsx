@@ -388,8 +388,6 @@ describe("BookletStart and BookletViewer camera integration", () => {
     render(<VaccTrackerApp />);
 
     const takePhotoBtn = screen.getByRole("button", { name: copy.camera });
-    expect(takePhotoBtn).toBeDisabled();
-    fireEvent.click(screen.getByRole("checkbox", { name: copy.fictionalConfirmed }));
     expect(takePhotoBtn).toBeEnabled();
 
     fireEvent.click(takePhotoBtn);
@@ -425,7 +423,6 @@ describe("BookletStart and BookletViewer camera integration", () => {
 
     const copy = DICTS.de;
     const { container } = render(<VaccTrackerApp />);
-    fireEvent.click(screen.getByRole("checkbox", { name: copy.fictionalConfirmed }));
 
     const nativeInput = container.querySelector('input[type="file"][capture="environment"]') as HTMLInputElement;
     expect(nativeInput).not.toBeNull();
@@ -442,8 +439,6 @@ describe("BookletStart and BookletViewer camera integration", () => {
     fireEvent.click(screen.getByRole("button", { name: copy.manual }));
 
     const takePhotoBtn = screen.getByRole("button", { name: copy.camera });
-    expect(takePhotoBtn).toBeDisabled();
-    fireEvent.click(screen.getByRole("checkbox", { name: copy.fictionalConfirmed }));
     expect(takePhotoBtn).toBeEnabled();
   });
 });

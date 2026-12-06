@@ -33,10 +33,10 @@ describe("OpenAI vision transport", () => {
 
   it("requires a key for the official endpoint and permits local servers without a key", () => {
     expect(() => new HttpVisionEngine({ apiUrl: openAI, model })).toThrow(/VISION_OCR_API_KEY/);
-    expect(new HttpVisionEngine({
+    expect(() => new HttpVisionEngine({
       apiUrl: "http://127.0.0.1:8080/v1/chat/completions",
       model: "local-model",
-    }).requiresBundledImages).toBe(false);
+    })).not.toThrow();
     for (const apiUrl of [
       "https://example.com/v1/chat/completions",
       "http://api.openai.com/v1/chat/completions",
@@ -47,13 +47,22 @@ describe("OpenAI vision transport", () => {
     }
   });
 
-  it("rejects non-bundled contents before calling fetch", async () => {
-    const fetchMock = vi.fn();
+  it("sends arbitrary valid JPEG or PNG images to OpenAI with store disabled", async () => {
+    const photoBytes = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10]);
+    const data = { patient: null, doses: [], image_needs_review: false };
+    const fetchMock = vi.fn((_url: URL, _options: RequestInit) => Promise.resolve(Response.json({
+      choices: [{ finish_reason: "stop", message: { content: JSON.stringify(data) } }],
+    })));
     vi.stubGlobal("fetch", fetchMock);
     const engine = new HttpVisionEngine({ apiUrl: openAI, model, apiKey });
-    await expect(engine.transcribe(Buffer.from([0xff, 0xd8, 0xff]), "image/jpeg"))
-      .rejects.toThrow(/original fictional/);
-    expect(fetchMock).not.toHaveBeenCalled();
+
+    await expect(engine.transcribe(photoBytes, "image/jpeg")).resolves.toEqual(data);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const payload = JSON.parse(String(fetchMock.mock.calls[0]?.[1].body));
+    expect(payload.store).toBe(false);
+    expect(payload.messages[1].content[0].image_url.url).toBe(
+      "data:image/jpeg;base64," + photoBytes.toString("base64"),
+    );
   });
 
   it("sends a strict Chat Completions request for a verified sample JPEG", async () => {

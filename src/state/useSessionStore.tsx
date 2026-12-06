@@ -31,8 +31,6 @@ interface Store {
   extractionPending: boolean;
   extractionError: ApiErrorCode | null;
   setExtractionError: (error: ApiErrorCode | null) => void;
-  fictionalDataConfirmed: boolean;
-  setFictionalDataConfirmed: (confirmed: boolean) => void;
   view: View;
   setView: (v: View) => void;
   activePage: number;
@@ -87,7 +85,6 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const [evaluationError, setEvaluationError] = useState<ApiErrorCode | null>(null);
   const [extractionPending, setExtractionPending] = useState(false);
   const [extractionError, setExtractionError] = useState<ApiErrorCode | null>(null);
-  const [fictionalDataConfirmed, setFictionalDataConfirmed] = useState(false);
   const [isMockSession, setIsMockSession] = useState(usingMock);
   const evaluationRequest = useRef<AbortController | null>(null);
   const extractionRequest = useRef<AbortController | null>(null);
@@ -220,7 +217,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     setExtractionPending(true);
     setExtractionError(null);
     try {
-      const result = await extract(files, { ...payload.session_context, pharmacy_canton: canton }, fictionalDataConfirmed, controller.signal);
+      const result = await extract(files, { ...payload.session_context, pharmacy_canton: canton }, controller.signal);
       if (controller.signal.aborted) return;
       if (result.booklet_pages.length !== files.length) throw new ApiError("ocr_failed");
 
@@ -313,14 +310,13 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         setExtractionPending(false);
       }
     }
-  }, [birthInput, cancelEvaluation, fictionalDataConfirmed, load, payload]);
+  }, [birthInput, cancelEvaluation, load, payload]);
 
   const reset = useCallback(() => {
     cancelEvaluation();
     extractionRequest.current?.abort();
     setExtractionPending(false);
     setExtractionError(null);
-    setFictionalDataConfirmed(false);
     setIsMockSession(usingMock);
     setP((old) => {
       old.booklet_pages.forEach(
@@ -429,8 +425,6 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       extractionPending,
       extractionError,
       setExtractionError,
-      fictionalDataConfirmed,
-      setFictionalDataConfirmed,
       view,
       setView,
       activePage,
@@ -466,7 +460,6 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       importBooklet,
       extractionPending,
       extractionError,
-      fictionalDataConfirmed,
       view,
       setView,
       activePage,

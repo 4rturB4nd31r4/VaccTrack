@@ -97,7 +97,6 @@ async function runLiveSuite(base, lang) {
     const pageFiles = allFiles.filter((file) => file.startsWith(`${id}_`));
     try {
       const form = new FormData();
-      form.set("fictional_data_confirmed", "true");
       form.set("pharmacy_canton", canton);
       form.set("app_language", lang);
       for (const name of pageFiles) {

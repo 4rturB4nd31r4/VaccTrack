@@ -176,7 +176,7 @@ describe("VaccTrackerApp UI flow", () => {
     ).toBeInTheDocument();
   });
 
-  it("uploads with consent, requires OCR review, and renders the evaluation and printable patient view", async () => {
+  it("uploads directly without fictional-data gating, requires OCR review, and renders the evaluation and printable patient view", async () => {
     const copy = DICTS.de;
     const session = demoSession("B2");
     session.booklet_pages = session.booklet_pages.slice(0, 1);
@@ -185,7 +185,7 @@ describe("VaccTrackerApp UI flow", () => {
     const fetcher = vi.fn((input: string, init?: RequestInit) => {
       if (input === "/api/v1/extract") {
         const body = init?.body as FormData;
-        expect(body.get("fictional_data_confirmed")).toBe("true");
+        expect(body.get("fictional_data_confirmed")).toBeNull();
         expect(body.getAll("images")).toHaveLength(1);
         return Promise.resolve(Response.json(session));
       }
@@ -193,21 +193,18 @@ describe("VaccTrackerApp UI flow", () => {
     });
     vi.stubGlobal("fetch", fetcher);
     vi.stubGlobal("URL", class extends URL {
-      static override createObjectURL() { return "blob:fictional-booklet"; }
+      static override createObjectURL() { return "blob:uploaded-booklet"; }
     });
 
     const { container } = render(<VaccTrackerApp />);
     const upload = screen.getByRole("button", { name: copy.chooseButton });
-    expect(upload).toBeDisabled();
-    fireEvent.click(screen.getByRole("checkbox", { name: copy.fictionalConfirmed }));
     expect(upload).toBeEnabled();
+    expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
     fireEvent.change(container.querySelector("input[type=file]")!, {
-      target: { files: [new File(["example"], "fictional.jpg", { type: "image/jpeg" })] },
+      target: { files: [new File(["example"], "booklet.jpg", { type: "image/jpeg" })] },
     });
 
-    expect(await screen.findByAltText(`${copy.page} 1`)).toHaveAttribute("src", "blob:fictional-booklet");
-    // Once pages are loaded, the redundant fictional-data confirmation checkbox is no longer shown below thumbnails
-    expect(screen.queryByRole("checkbox", { name: copy.fictionalConfirmed })).not.toBeInTheDocument();
+    expect(await screen.findByAltText(`${copy.page} 1`)).toHaveAttribute("src", "blob:uploaded-booklet");
     const nextBtn = screen.getByRole("button", { name: copy.next });
     expect(nextBtn).toBeDisabled();
     expect(screen.getByText(copy.blockers)).toBeInTheDocument();
@@ -1284,7 +1281,6 @@ describe("VaccTrackerApp UI flow", () => {
     expect(screen.getAllByLabelText(copy.date)).toHaveLength(2);
 
     // 3. Upload a booklet photo via "+ Add page" -> empty manual row is dropped, filled manual row + OCR row remain
-    fireEvent.click(screen.getByRole("checkbox", { name: copy.fictionalConfirmed }));
     fireEvent.change(container.querySelector("input[type=file]")!, {
       target: { files: [new File(["cover"], "B2_Rochat_p1-2.jpg", { type: "image/jpeg" })] },
     });
